@@ -416,7 +416,15 @@
             }
         }
         
+        // Ignores repeat clicks so a double-click logs one lead. The cooldown matters
+        // because a request can finish before the second click of a double-click lands.
+        const LOG_LEAD_COOLDOWN_MS = 500;
+        let logLeadLocked = false;
+
         async function logLead() {
+            if (logLeadLocked) return;
+            logLeadLocked = true;
+
             try {
                 if (!activeShiftId) {
                     alert('No active shift');
@@ -460,6 +468,8 @@
             } catch (error) {
                 console.error('Error logging lead:', error);
                 alert('Failed to log lead');
+            } finally {
+                setTimeout(() => { logLeadLocked = false; }, LOG_LEAD_COOLDOWN_MS);
             }
         }
         
