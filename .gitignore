@@ -4,3 +4,5 @@ instance/
 __pycache__/
 .pytest_cache/
 .venv/
+sales_env/
+venv/
