@@ -1,0 +1,155 @@
+import pytest
+from playwright.sync_api import expect
+
+from models import Lead, Shift
+
+pytestmark = pytest.mark.e2e
+
+COOLDOWN_MS = 500
+
+
+def lead_count(app):
+    with app.app_context():
+        return Lead.query.count()
+
+
+def start_shift(page, app_url):
+    page.goto(app_url)
+    page.locator("#start-shift-btn").click()
+    expect(page.locator("#log-lead-btn")).to_be_enabled()
+
+
+def test_before_a_shift_only_start_is_available(page, app_url):
+    page.goto(app_url)
+
+    expect(page.locator("#start-shift-btn")).to_be_visible()
+    expect(page.locator("#end-shift-btn")).to_be_hidden()
+    expect(page.locator("#log-lead-btn")).to_be_disabled()
+    expect(page.locator("#timer")).to_have_text("00:00:00")
+
+
+def test_starting_a_shift_enables_logging_and_runs_timer(app, page, app_url):
+    start_shift(page, app_url)
+
+    expect(page.locator("#start-shift-btn")).to_be_hidden()
+    expect(page.locator("#end-shift-btn")).to_be_visible()
+    expect(page.locator("#timer")).not_to_have_text("00:00:00", timeout=3000)
+    with app.app_context():
+        assert Shift.query.filter_by(end_time=None).count() == 1
+
+
+def test_logging_a_lead_updates_counter_and_saves(app, page, app_url):
+    start_shift(page, app_url)
+
+    page.locator("#log-lead-btn").click()
+
+    expect(page.locator("#lead-count")).to_have_text("1")
+    assert lead_count(app) == 1
+
+
+def test_double_click_logs_one_lead(app, page, app_url):
+    start_shift(page, app_url)
+
+    page.locator("#log-lead-btn").dblclick()
+    page.wait_for_timeout(300)
+
+    expect(page.locator("#lead-count")).to_have_text("1")
+    assert lead_count(app) == 1
+
+
+def test_slow_double_click_logs_one_lead(app, page, app_url):
+    # A local request finishes well inside this gap, so only the cooldown stops it.
+    start_shift(page, app_url)
+    button = page.locator("#log-lead-btn")
+
+    button.click()
+    page.wait_for_timeout(160)
+    button.click()
+    page.wait_for_timeout(300)
+
+    expect(page.locator("#lead-count")).to_have_text("1")
+    assert lead_count(app) == 1
+
+
+def test_separate_clicks_log_separate_leads(app, page, app_url):
+    start_shift(page, app_url)
+    button = page.locator("#log-lead-btn")
+
+    button.click()
+    expect(page.locator("#lead-count")).to_have_text("1")
+    page.wait_for_timeout(COOLDOWN_MS + 100)
+    button.click()
+
+    expect(page.locator("#lead-count")).to_have_text("2")
+    assert lead_count(app) == 2
+
+
+def test_ending_a_shift_reports_leads_and_resets(app, page, app_url, dialogs):
+    start_shift(page, app_url)
+    page.locator("#log-lead-btn").click()
+    expect(page.locator("#lead-count")).to_have_text("1")
+
+    page.locator("#end-shift-btn").click()
+
+    expect(page.locator("#start-shift-btn")).to_be_visible()
+    expect(page.locator("#end-shift-btn")).to_be_hidden()
+    expect(page.locator("#log-lead-btn")).to_be_disabled()
+    expect(page.locator("#lead-count")).to_have_text("0")
+    expect(page.locator("#timer")).to_have_text("00:00:00")
+    expect(page.locator("#total-leads")).to_have_text("1")
+    assert dialogs == ["Shift ended successfully! You logged 1 leads during this shift."]
+    with app.app_context():
+        assert Shift.query.filter_by(end_time=None).count() == 0
+
+
+def test_reloading_restores_active_shift(page, app_url):
+    start_shift(page, app_url)
+    page.locator("#log-lead-btn").click()
+    expect(page.locator("#lead-count")).to_have_text("1")
+
+    page.reload()
+
+    expect(page.locator("#end-shift-btn")).to_be_visible()
+    expect(page.locator("#start-shift-btn")).to_be_hidden()
+    expect(page.locator("#log-lead-btn")).to_be_enabled()
+    expect(page.locator("#lead-count")).to_have_text("1")
+    expect(page.locator("#timer")).not_to_have_text("00:00:00")
+
+
+def test_ending_a_restored_shift_works(app, page, app_url, dialogs):
+    start_shift(page, app_url)
+    page.locator("#log-lead-btn").click()
+    expect(page.locator("#lead-count")).to_have_text("1")
+    page.reload()
+    expect(page.locator("#end-shift-btn")).to_be_visible()
+
+    page.locator("#end-shift-btn").click()
+
+    expect(page.locator("#start-shift-btn")).to_be_visible()
+    assert dialogs == ["Shift ended successfully! You logged 1 leads during this shift."]
+
+
+def test_daily_progress_counts_leads_after_reload(page, app_url):
+    start_shift(page, app_url)
+    page.locator("#log-lead-btn").click()
+    expect(page.locator("#lead-count")).to_have_text("1")
+
+    page.reload()
+
+    expect(page.locator("#daily-progress-text")).to_have_text("1/15 Leads (7%)")
+
+
+@pytest.mark.xfail(
+    raises=AssertionError,
+    strict=True,
+    reason="Known bug: logLead does not update the daily progress bar until a reload",
+)
+def test_daily_progress_updates_when_lead_logged(page, app_url):
+    start_shift(page, app_url)
+
+    page.locator("#log-lead-btn").click()
+    expect(page.locator("#lead-count")).to_have_text("1")
+
+    expect(page.locator("#daily-progress-text")).to_have_text(
+        "1/15 Leads (7%)", timeout=2000
+    )
