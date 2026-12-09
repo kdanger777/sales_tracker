@@ -1,7 +1,12 @@
 from flask import render_template, request, jsonify
 from datetime import datetime, timezone
-from models import db, Shift, Lead
+from models import db, Shift, Lead, ensure_timezone_aware
 from sqlalchemy import inspect, text
+
+def utc_iso(dt):
+    """Format a stored UTC datetime with its offset, so browsers read it as UTC."""
+    return ensure_timezone_aware(dt).isoformat()
+
 
 def init_routes(app):
     @app.route('/')
@@ -22,7 +27,7 @@ def init_routes(app):
         
         return jsonify({
             'shift_id': new_shift.id,
-            'start_time': new_shift.start_time.isoformat()
+            'start_time': utc_iso(new_shift.start_time)
         })
 
     @app.route('/api/shift/end', methods=['POST'])
@@ -62,7 +67,7 @@ def init_routes(app):
         
         return jsonify({
             'lead_id': lead.id,
-            'timestamp': lead.timestamp.isoformat()
+            'timestamp': utc_iso(lead.timestamp)
         })
 
     @app.route('/api/stats')
@@ -76,7 +81,7 @@ def init_routes(app):
                 'avg_time_per_lead': 0,
                 'total_leads': 0,
                 'total_shifts': 0,
-                'time_distribution': {hour: 0 for hour in range(24)},
+                'lead_times': [],
                 'shifts': []
             })
         
@@ -92,10 +97,8 @@ def init_routes(app):
         app.logger.debug(f"Total duration: {total_duration}, Total leads: {total_leads}")
         app.logger.debug(f"Avg time per lead: {avg_time_per_lead}")
         
-        # Calculate time distribution
-        all_leads = Lead.query.all()
-        lead_hours = [lead.timestamp.hour for lead in all_leads]
-        time_distribution = {hour: lead_hours.count(hour) for hour in range(24)}
+        # The browser groups these by hour, because only it knows the local time zone
+        lead_times = [utc_iso(lead.timestamp) for lead in Lead.query.all()]
         
         # Format shift data for charts
         shift_data = []
@@ -103,8 +106,8 @@ def init_routes(app):
             lead_count = shift.leads.count()
             shift_data.append({
                 'id': shift.id,
-                'start_time': shift.start_time.isoformat(),
-                'end_time': shift.end_time.isoformat() if shift.end_time else None,
+                'start_time': utc_iso(shift.start_time),
+                'end_time': utc_iso(shift.end_time) if shift.end_time else None,
                 'duration': shift.duration(),
                 'lead_count': lead_count
             })
@@ -114,7 +117,7 @@ def init_routes(app):
             'avg_time_per_lead': avg_time_per_lead,
             'total_leads': total_leads,
             'total_shifts': total_shifts,
-            'time_distribution': time_distribution,
+            'lead_times': lead_times,
             'shifts': shift_data
         })
 
@@ -139,13 +142,13 @@ def init_routes(app):
         for lead in active_shift.leads:
             leads_data.append({
                 "id": lead.id,
-                "timestamp": lead.timestamp.isoformat()
+                "timestamp": utc_iso(lead.timestamp)
             })
         
         return jsonify({
             "active_shift": {
                 "id": active_shift.id,
-                "start_time": active_shift.start_time.isoformat(),
+                "start_time": utc_iso(active_shift.start_time),
                 "elapsed_seconds": elapsed,
                 "leads": leads_data
             }

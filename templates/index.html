@@ -279,6 +279,15 @@
         let seconds = 0;
         let activeShiftId = null;
         let leads = [];
+
+        // Today's figures. Completed shifts come from /api/stats, the current shift
+        // from the page, and refreshDailyFigures() combines them.
+        const MIN_EFFICIENCY_SECONDS = 300; // Below this, leads/hour is too noisy to show
+        let completedTodayLeads = 0;
+        let completedTodaySeconds = 0;
+        let avgLeadsPerShift = 0;
+        let bestEfficiency = 1;
+        let completedShifts = [];
         
         // DOM elements
         const timerDisplay = document.getElementById('timer');
@@ -352,6 +361,9 @@
                 // Start timer
                 startTimer();
                 debugState();
+                
+                // Begin the periodic updates that keep today's figures current
+                updateActiveShiftDisplay();
                 
             } catch (error) {
                 console.error('Error starting shift:', error);
@@ -454,7 +466,7 @@
                     
                     // Update lead counter
                     leadCount.textContent = leads.length;
-                    updateDailyGoalProgress(leads.length);
+                    refreshDailyFigures();
                     
                     // Clear notes field if it exists
                     if (notesElement) {
@@ -488,79 +500,38 @@
                 // Improved average time display
                 document.getElementById('avg-time').textContent = formatTimeDisplay(data.avg_time_per_lead);
                 
-                // When no active shift, still update the daily goal progress with today's leads
-                if (!activeShiftId && data.shifts) {
-                    // Calculate today's leads for daily goal progress
-                    const today = new Date().toDateString();
-                    const todayLeads = data.shifts
-                        .filter(s => new Date(s.start_time).toDateString() === today)
-                        .reduce((sum, s) => sum + s.lead_count, 0);
-                    
-                    // Update daily goal with today's total (not just active shift)
-                    updateDailyGoalProgress(todayLeads);
-                    
-                    // Update the current pace with today's average
-                    if (todayLeads > 0) {
-                        const todayShifts = data.shifts.filter(s => 
-                            new Date(s.start_time).toDateString() === today);
-                        const todayDuration = todayShifts.reduce((sum, s) => 
-                            sum + (s.duration || 0), 0);
-                        
-                        if (todayDuration > 0) {
-                            // Show today's average pace instead of N/A
-                            const paceElement = document.getElementById('current-pace');
-                            if (paceElement) {
-                                const pace = (todayLeads / (todayDuration / 3600));
-                                paceElement.textContent = `${pace.toFixed(1)} leads/hr (Today's Avg)`;
-                            }
-                        }
+                // Totals for shifts completed today
+                const todayShifts = data.shifts.filter(s => isToday(s.start_time));
+                completedTodayLeads = todayShifts.reduce((sum, s) => sum + s.lead_count, 0);
+                completedTodaySeconds = todayShifts.reduce((sum, s) => sum + (s.duration || 0), 0);
+                avgLeadsPerShift = data.avg_leads_per_shift;
+
+                // When no active shift, show today's average pace instead of N/A
+                if (!activeShiftId && completedTodayLeads > 0 && completedTodaySeconds > 0) {
+                    const paceElement = document.getElementById('current-pace');
+                    if (paceElement) {
+                        const pace = completedTodayLeads / (completedTodaySeconds / 3600);
+                        paceElement.textContent = `${pace.toFixed(1)} leads/hr (Today's Avg)`;
                     }
                 }
-                
+
                 // Create time distribution chart
-                createTimeChart(data.time_distribution);
+                createTimeChart(leadsByLocalHour(data.lead_times));
                 
                 // Create additional charts if we have shift data
                 if (data.shifts) {
                     createDayOfWeekChart(data.shifts);
                     createProductivityTrendChart(data.shifts);
                     
-                    // Calculate today's leads for comparison chart
-                    const today = new Date().toDateString();
-                    const todayLeads = data.shifts
-                        .filter(s => new Date(s.start_time).toDateString() === today)
-                        .reduce((sum, s) => sum + s.lead_count, 0);
-                        
-                    createComparisonChart(todayLeads, data.avg_leads_per_shift);
-                    
                     // Create calendar heatmap
                     createCalendarHeatmap(data.shifts);
                     
-                    // Calculate data for gauge charts
-                    const currentShift = data.shifts.find(s => s.id === activeShiftId);
-                    const currentEfficiency = currentShift ? 
-                        (currentShift.lead_count / (currentShift.duration / 3600)) : 0;
+                    // Best historical leads/hour, ignoring shifts too short to be meaningful
+                    const efficiencies = data.shifts.map(s => efficiencyOf(s.lead_count, s.duration));
+                    bestEfficiency = Math.max(...efficiencies, 1);
                     
-                    // Find best efficiency from historical data
-                    const efficiencies = data.shifts.map(s => 
-                        s.duration > 0 ? s.lead_count / (s.duration / 3600) : 0);
-                    const bestEfficiency = Math.max(...efficiencies, 1);
-                    
-                    // Calculate streak data
-                    const streakData = calculateStreakData(data.shifts);
-                    
-                    // Add gauge charts with today's leads and efficiency data
-                    createGaugeCharts({
-                        today_leads: todayLeads,
-                        current_efficiency: currentEfficiency,
-                        best_efficiency: bestEfficiency,
-                        current_streak: streakData.currentStreak,
-                        best_streak: streakData.bestStreak
-                    });
-                    
-                    // Update streak counter in the UI
-                    document.getElementById('current-streak').textContent = streakData.currentStreak;
-                    document.getElementById('best-streak').textContent = streakData.bestStreak;
+                    completedShifts = data.shifts;
+                    refreshDailyFigures();
                     
                     // Generate smart insights
                     generateSmartInsights(data.shifts);
@@ -571,6 +542,49 @@
             }
         }
         
+        function isToday(isoTime) {
+            return new Date(isoTime).toDateString() === new Date().toDateString();
+        }
+
+        // YYYY-MM-DD for the local calendar day, not the UTC one
+        function localDateKey(date) {
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${date.getFullYear()}-${month}-${day}`;
+        }
+
+        function leadsByLocalHour(leadTimes) {
+            const counts = {};
+            for (let hour = 0; hour < 24; hour++) counts[hour] = 0;
+            leadTimes.forEach(time => { counts[new Date(time).getHours()]++; });
+            return counts;
+        }
+
+        function efficiencyOf(leadTotal, durationSeconds) {
+            if (durationSeconds < MIN_EFFICIENCY_SECONDS) return 0;
+            return leadTotal / (durationSeconds / 3600);
+        }
+
+        // Redraws every figure that depends on today's total, so they always agree.
+        function refreshDailyFigures(shiftLeads = leads.length, shiftSeconds = seconds) {
+            const todayLeads = completedTodayLeads + shiftLeads;
+            const shiftRunning = shiftSeconds > 0;
+
+            updateDailyGoalProgress(todayLeads);
+            createComparisonChart(todayLeads, avgLeadsPerShift);
+            createGaugeCharts({
+                today_leads: todayLeads,
+                current_efficiency: shiftRunning
+                    ? efficiencyOf(shiftLeads, shiftSeconds)
+                    : efficiencyOf(completedTodayLeads, completedTodaySeconds),
+                best_efficiency: bestEfficiency
+            });
+
+            const streak = calculateStreakData(completedShifts, shiftLeads > 0);
+            document.getElementById('current-streak').textContent = streak.currentStreak;
+            document.getElementById('best-streak').textContent = streak.bestStreak;
+        }
+
         function updateCurrentPace() {
             if (leads.length > 0) {
                 const minutesPerLead = (seconds / 60) / leads.length;
@@ -713,6 +727,7 @@
                         leads = data.active_shift.leads;
                         leadCount.textContent = leads.length;
                         updateCurrentPace();
+                        refreshDailyFigures();
                     }
                 }
             } catch (error) {
@@ -725,7 +740,7 @@
             // Group by date and count leads
             const dateData = {};
             shifts.forEach(shift => {
-                const date = new Date(shift.start_time).toISOString().split('T')[0];
+                const date = localDateKey(new Date(shift.start_time));
                 dateData[date] = (dateData[date] || 0) + shift.lead_count;
             });
             
@@ -824,48 +839,31 @@
                 }
             }];
             
-            const efficiencyLayout = { width: 300, height: 200, margin: { t: 25, b: 25, l: 25, r: 25 } };
+            const efficiencyLayout = { width: 300, height: 200, margin: { t: 50, b: 25, l: 25, r: 25 } };
             Plotly.newPlot('efficiency-gauge', efficiencyData, efficiencyLayout);
         }
 
         // Helper function to calculate streak data
-        function calculateStreakData(shifts) {
-            if (!shifts || shifts.length === 0) return { currentStreak: 0, bestStreak: 0 };
-            
-            // Sort shifts by date
-            const sortedShifts = [...shifts].sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
-            
-            // Group shifts by date
-            const shiftsByDate = {};
-            sortedShifts.forEach(shift => {
-                const dateStr = new Date(shift.start_time).toISOString().split('T')[0];
-                if (!shiftsByDate[dateStr]) shiftsByDate[dateStr] = [];
-                shiftsByDate[dateStr].push(shift);
-            });
-            
-            // Calculate streaks
-            const dates = Object.keys(shiftsByDate).sort();
-            let currentStreak = 0;
+        // A streak counts consecutive local days with at least one lead. The current
+        // streak stays alive through today, and is 0 once a full day has been missed.
+        function calculateStreakData(shifts, leadsInCurrentShift = false) {
+            const days = new Set(shifts
+                .filter(shift => shift.lead_count > 0)
+                .map(shift => localDateKey(new Date(shift.start_time))));
+            const today = localDateKey(new Date());
+            if (leadsInCurrentShift) days.add(today);
+
+            const dayGap = (later, earlier) => (Date.parse(later) - Date.parse(earlier)) / 86400000;
+            let run = 0;
             let bestStreak = 0;
-            let previousDate = null;
-            
-            dates.forEach(date => {
-                if (previousDate) {
-                    const diff = (new Date(date) - new Date(previousDate)) / (1000 * 60 * 60 * 24);
-                    if (diff === 1) {
-                        currentStreak++;
-                    } else {
-                        currentStreak = 1;
-                    }
-                } else {
-                    currentStreak = 1;
-                }
-                if (currentStreak > bestStreak) {
-                    bestStreak = currentStreak;
-                }
-                previousDate = date;
+            let previousDay = null;
+            [...days].sort().forEach(day => {
+                run = previousDay && dayGap(day, previousDay) === 1 ? run + 1 : 1;
+                bestStreak = Math.max(bestStreak, run);
+                previousDay = day;
             });
-            
+
+            const currentStreak = previousDay && dayGap(today, previousDay) <= 1 ? run : 0;
             return { currentStreak, bestStreak };
         }
 
@@ -1066,8 +1064,8 @@
                     const currentLeads = shiftData.leads.length;
                     const elapsedSeconds = shiftData.elapsed_seconds;
 
-                    // Update the Daily Goal Progress Bar/Gauge
-                    updateDailyGoalProgress(currentLeads);
+                    // Update the daily progress bar and gauges
+                    refreshDailyFigures(currentLeads, elapsedSeconds);
 
                     // Update the Current Pace Display
                     updatePaceDisplay(currentLeads, elapsedSeconds);

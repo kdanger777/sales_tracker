@@ -15,7 +15,7 @@ def test_stats_are_zero_without_completed_shifts(client, make_shift):
     assert stats["avg_leads_per_shift"] == 0
     assert stats["avg_time_per_lead"] == 0
     assert stats["shifts"] == []
-    assert set(stats["time_distribution"].values()) == {0}
+    assert stats["lead_times"] == []
 
 
 def test_stats_averages_across_completed_shifts(client, make_shift):
@@ -46,16 +46,13 @@ def test_stats_exclude_active_shift_from_totals(client, make_shift):
     assert stats["total_leads"] == 1
 
 
-def test_stats_group_leads_by_hour(client, make_shift):
-    # BASE_TIME is 09:00, so these fall at 09:10, 09:50 and 10:30.
-    make_shift(hours=2, lead_minutes=[10, 50, 90])
+def test_stats_return_lead_times_with_utc_offset(client, make_shift):
+    make_shift(hours=2, lead_minutes=[10, 50])
 
-    distribution = client.get("/api/stats").json["time_distribution"]
-
-    assert distribution["9"] == 2
-    assert distribution["10"] == 1
-    assert sum(distribution.values()) == 3
-    assert len(distribution) == 24
+    assert client.get("/api/stats").json["lead_times"] == [
+        "2026-01-15T09:10:00+00:00",
+        "2026-01-15T09:50:00+00:00",
+    ]
 
 
 def test_stats_list_each_shift(client, make_shift):
@@ -64,8 +61,8 @@ def test_stats_list_each_shift(client, make_shift):
     assert client.get("/api/stats").json["shifts"] == [
         {
             "id": shift_id,
-            "start_time": BASE_TIME.isoformat(),
-            "end_time": (BASE_TIME + timedelta(hours=2)).isoformat(),
+            "start_time": "2026-01-15T09:00:00+00:00",
+            "end_time": "2026-01-15T11:00:00+00:00",
             "duration": 7200,
             "lead_count": 2,
         }

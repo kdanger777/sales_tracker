@@ -159,3 +159,40 @@ def test_daily_progress_keeps_counting_after_reload(page, app_url):
 
     expect(page.locator("#lead-count")).to_have_text("2")
     expect(page.locator("#daily-progress-text")).to_have_text("2/15 Leads (13%)")
+
+
+def test_goal_gauge_updates_when_lead_logged(page, app_url):
+    start_shift(page, app_url)
+
+    page.locator("#log-lead-btn").click()
+
+    expect(page.locator("#goal-gauge .number")).to_have_text("1")
+
+
+def test_efficiency_ignores_first_minutes_of_shift(page, app_url):
+    start_shift(page, app_url)
+
+    page.locator("#log-lead-btn").click()
+
+    expect(page.locator("#goal-gauge .number")).to_have_text("1")
+    expect(page.locator("#efficiency-gauge .number")).to_have_text("0")
+
+
+def test_daily_progress_keeps_todays_total_across_shifts(page, app_url, dialogs):
+    start_shift(page, app_url)
+    page.locator("#log-lead-btn").click()
+    expect(page.locator("#lead-count")).to_have_text("1")
+    page.locator("#end-shift-btn").click()
+    expect(page.locator("#start-shift-btn")).to_be_visible()
+
+    expect(page.locator("#daily-progress-text")).to_have_text("1/15 Leads (7%)")
+
+    page.locator("#start-shift-btn").click()
+    expect(page.locator("#log-lead-btn")).to_be_enabled()
+    expect(page.locator("#daily-progress-text")).to_have_text("1/15 Leads (7%)")
+    page.wait_for_timeout(COOLDOWN_MS + 100)
+    page.locator("#log-lead-btn").click()
+
+    expect(page.locator("#lead-count")).to_have_text("1")
+    expect(page.locator("#daily-progress-text")).to_have_text("2/15 Leads (13%)")
+    expect(page.locator("#goal-gauge .number")).to_have_text("2")

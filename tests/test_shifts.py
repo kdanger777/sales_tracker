@@ -82,8 +82,8 @@ def test_active_shift_reports_elapsed_time_and_leads(client, make_shift, recent_
 
     assert active["id"] == shift_id
     assert active["elapsed_seconds"] == pytest.approx(3600, abs=60)
-    assert active["start_time"] == recent_start.isoformat()
+    assert active["start_time"] == f"{recent_start.isoformat()}+00:00"
     assert [lead["timestamp"] for lead in active["leads"]] == [
-        (recent_start + timedelta(minutes=5)).isoformat(),
-        (recent_start + timedelta(minutes=10)).isoformat(),
+        f"{(recent_start + timedelta(minutes=5)).isoformat()}+00:00",
+        f"{(recent_start + timedelta(minutes=10)).isoformat()}+00:00",
     ]
