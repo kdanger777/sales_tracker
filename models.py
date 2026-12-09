@@ -15,7 +15,7 @@ class Shift(db.Model):
         if self.end_time:
             return (self.end_time - self.start_time).total_seconds()
         else:
-            return (datetime.now(timezone.utc) - self.start_time).total_seconds()
+            return (datetime.now(timezone.utc) - ensure_timezone_aware(self.start_time)).total_seconds()
     
 class Lead(db.Model):
     id = db.Column(db.Integer, primary_key=True)

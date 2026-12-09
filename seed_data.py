@@ -7,11 +7,11 @@ from sqlalchemy import text
 
 fake = Faker()
 
-def seed_data():
+def seed_data(app=None):
     """Populate the database with fake shifts and leads for testing,
     ensuring a maximum of 1 shift per day. Each completed shift lasts approx. 3.5 to 4.2 hours,
     biased towards 4 hours."""
-    app = create_app()
+    app = app or create_app()
     
     with app.app_context():
         # Clear existing data from the tables

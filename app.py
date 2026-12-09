@@ -12,9 +12,11 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
     
-    # Use environment variables for configuration
-    app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev_key')
-    app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///sales_tracker.db')
+    # Use environment variables for configuration. A testing config keeps its own
+    # settings, so tests can never reach a real database through DATABASE_URL.
+    if not app.config.get('TESTING'):
+        app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev_key')
+        app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///sales_tracker.db')
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     
     # Configure logging

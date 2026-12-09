@@ -1,2 +1,6 @@
 /.vscode:launch.json
 /sales_tracker.db
+instance/
+__pycache__/
+.pytest_cache/
+.venv/
