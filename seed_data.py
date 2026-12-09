@@ -1,11 +1,14 @@
 import random
 from datetime import datetime, timedelta, timezone
+from dateutil import tz
 from faker import Faker
 from app import create_app
 from models import db, Shift, Lead
 from sqlalchemy import text
 
 fake = Faker()
+
+EASTERN = tz.gettz("America/New_York")
 
 def seed_data(app=None):
     """Populate the database with fake shifts and leads for testing,
@@ -21,10 +24,12 @@ def seed_data(app=None):
         
         print("Creating fake completed shifts with leads...")
         for _ in range(5):
-            # Start a shift sometime in the past 1-10 days, at a random hour between 6 and 14.
-            base_date = datetime.now(timezone.utc) - timedelta(days=random.randint(1, 10))
-            start_hour = random.randint(6, 14)
-            shift_start = base_date.replace(hour=start_hour, minute=0, second=0, microsecond=0)
+            # Start a shift sometime in the past 1-10 days, between 9am and 2pm Eastern.
+            # The database stores UTC, so convert once the local time is chosen.
+            base_date = datetime.now(EASTERN) - timedelta(days=random.randint(1, 10))
+            start_hour = random.randint(9, 14)
+            local_start = base_date.replace(hour=start_hour, minute=0, second=0, microsecond=0)
+            shift_start = local_start.astimezone(timezone.utc)
             
             # Set shift duration between 3.5 to 4.2 hours with a bias towards 4 hours.
             shift_length_hours = random.triangular(3.5, 4.2, 4.0)

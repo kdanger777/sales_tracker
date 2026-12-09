@@ -1,7 +1,9 @@
+from datetime import timezone
+
 import pytest
 
 from models import Lead, Shift
-from seed_data import seed_data
+from seed_data import EASTERN, seed_data
 from tests.conftest import BASE_TIME
 
 
@@ -23,6 +25,18 @@ def test_seeded_shifts_have_expected_length_and_leads(app):
             assert 5 <= shift.leads.count() <= 20
             for lead in shift.leads:
                 assert shift.start_time <= lead.timestamp <= shift.end_time
+
+
+def test_seeded_shifts_fall_in_eastern_daytime(app):
+    seed_data(app)
+
+    with app.app_context():
+        for shift in Shift.query.filter(Shift.end_time != None):  # noqa: E711
+            start = shift.start_time.replace(tzinfo=timezone.utc).astimezone(EASTERN)
+            end = shift.end_time.replace(tzinfo=timezone.utc).astimezone(EASTERN)
+            assert 9 <= start.hour <= 14
+            assert start.date() == end.date()
+            assert end.hour <= 18
 
 
 def test_seed_replaces_existing_data(app, make_shift):
