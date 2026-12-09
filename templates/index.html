@@ -454,6 +454,7 @@
                     
                     // Update lead counter
                     leadCount.textContent = leads.length;
+                    updateDailyGoalProgress(leads.length);
                     
                     // Clear notes field if it exists
                     if (notesElement) {
@@ -1158,22 +1159,6 @@
                 clearInterval(shiftUpdateInterval);
             }
         });
-
-        // Note: Your existing createGaugeCharts function might still be used
-        // for other gauges or initial setup based on overall stats. Ensure it
-        // doesn't conflict with the updates driven by updateActiveShiftDisplay
-        // for the *specific* daily goal progress bar during an active shift.
-        function createGaugeCharts(data) {
-            // This function might update OTHER gauges based on overall stats (data)
-            // For the daily goal progress during an active shift,
-            // rely on updateActiveShiftDisplay and its helpers.
-
-            // Example: If you have an average leads gauge:
-            // const avgLeads = data.avg_leads_per_shift || 0;
-            // Plotly.restyle('avg-leads-gauge', 'value', [avgLeads]);
-
-            console.log("createGaugeCharts called with data:", data);
-        }
 
         // ... rest of your script ...
         

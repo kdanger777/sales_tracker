@@ -37,18 +37,13 @@ def test_chart_renders_with_data(page, app_url, make_shift, chart):
     expect(page.locator(f"#{chart} .main-svg").first).to_be_attached()
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason="Known bug: a stub createGaugeCharts in index.html overrides the real one",
-)
 @pytest.mark.parametrize("gauge", GAUGES)
 def test_gauge_renders_with_data(page, app_url, make_shift, gauge):
     make_shift(hours=2, lead_minutes=[10, 20, 30, 40])
 
     page.goto(app_url)
 
-    expect(page.locator(f"#{gauge} .main-svg").first).to_be_attached(timeout=2000)
+    expect(page.locator(f"#{gauge} .main-svg").first).to_be_attached()
 
 
 def test_page_loads_with_no_data(page, app_url):

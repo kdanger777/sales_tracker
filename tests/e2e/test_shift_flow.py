@@ -139,17 +139,23 @@ def test_daily_progress_counts_leads_after_reload(page, app_url):
     expect(page.locator("#daily-progress-text")).to_have_text("1/15 Leads (7%)")
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason="Known bug: logLead does not update the daily progress bar until a reload",
-)
 def test_daily_progress_updates_when_lead_logged(page, app_url):
     start_shift(page, app_url)
 
     page.locator("#log-lead-btn").click()
+
+    expect(page.locator("#daily-progress-text")).to_have_text("1/15 Leads (7%)")
+
+
+def test_daily_progress_keeps_counting_after_reload(page, app_url):
+    start_shift(page, app_url)
+    page.locator("#log-lead-btn").click()
+    expect(page.locator("#lead-count")).to_have_text("1")
+    page.reload()
+    expect(page.locator("#log-lead-btn")).to_be_enabled()
     expect(page.locator("#lead-count")).to_have_text("1")
 
-    expect(page.locator("#daily-progress-text")).to_have_text(
-        "1/15 Leads (7%)", timeout=2000
-    )
+    page.locator("#log-lead-btn").click()
+
+    expect(page.locator("#lead-count")).to_have_text("2")
+    expect(page.locator("#daily-progress-text")).to_have_text("2/15 Leads (13%)")
