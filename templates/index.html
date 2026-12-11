@@ -56,6 +56,28 @@
             transform: translate(-50%, -50%);
             color: #212529;
             font-weight: bold;
+            white-space: nowrap;
+        }
+        /* Phones: columns stack, so they need gaps, and charts are shorter */
+        @media (max-width: 767.98px) {
+            .row:not(.g-3) > [class*="col-md-"] + [class*="col-md-"] {
+                margin-top: 1rem;
+            }
+            .row.g-3.stat-tiles {
+                --bs-gutter-x: 0.5rem;
+            }
+            .stat-tiles .card-body {
+                padding: 0.75rem 0.25rem;
+            }
+            .stat-tiles .card-title {
+                font-size: 0.8rem;
+            }
+            #time-chart {
+                height: 280px !important;
+            }
+            #calendar-heatmap {
+                height: 180px !important;
+            }
         }
     </style>
 </head>
@@ -127,36 +149,28 @@
                         <h3>Stats & Analytics</h3>
                     </div>
                     <div class="card-body">
-                        <div class="row">
-                            <div class="col-md-3">
-                                <div class="card text-center">
+                        <div class="row g-3 stat-tiles">
+                            <div class="col-4">
+                                <div class="card text-center h-100">
                                     <div class="card-body">
                                         <h5 class="card-title">Total Leads</h5>
                                         <p class="card-text" id="total-leads">0</p>
                                     </div>
                                 </div>
                             </div>
-                            <div class="col-md-3">
-                                <div class="card text-center">
+                            <div class="col-4">
+                                <div class="card text-center h-100">
                                     <div class="card-body">
                                         <h5 class="card-title">Avg. Leads/Shift</h5>
                                         <p class="card-text" id="avg-leads">0</p>
                                     </div>
                                 </div>
                             </div>
-                            <div class="col-md-3">
-                                <div class="card text-center">
+                            <div class="col-4">
+                                <div class="card text-center h-100">
                                     <div class="card-body">
                                         <h5 class="card-title">Avg. Time/Lead</h5>
                                         <p class="card-text" id="avg-time">0 min</p>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="card text-center">
-                                    <div class="card-body">
-                                        <h5 class="card-title">Current Pace</h5>
-                                        <p class="card-text" id="current-pace">0 min/lead</p>
                                     </div>
                                 </div>
                             </div>
@@ -601,6 +615,28 @@
             }
         }
         
+        const onPhone = () => window.matchMedia('(max-width: 767.98px)').matches;
+
+        // Draws a chart. On phones the toolbar and axis titles go, zooming is off so swipes
+        // scroll the page, and phoneLayout can shorten labels to fit.
+        function drawChart(id, data, layout, phoneLayout = {}) {
+            if (!onPhone()) {
+                Plotly.newPlot(id, data, layout, { responsive: true });
+                return;
+            }
+            Plotly.newPlot(id, data, {
+                ...layout,
+                height: 280,
+                margin: { l: 35, r: 10, t: 45, b: 35 },
+                font: { size: 11 },
+                dragmode: false,
+                ...phoneLayout,
+                title: { text: phoneLayout.title || layout.title, font: { size: 15 } },
+                xaxis: { tickangle: 0, fixedrange: true, ...phoneLayout.xaxis },
+                yaxis: { fixedrange: true, ...phoneLayout.yaxis }
+            }, { responsive: true, displayModeBar: false });
+        }
+
         function createTimeChart(timeData) {
             const hours = Object.keys(timeData);
             const counts = Object.values(timeData);
@@ -617,7 +653,17 @@
                 yaxis: { title: 'Number of Leads' }
             };
             
-            Plotly.newPlot('time-chart', data, layout);
+            // On a phone, show only the hours that have leads, with about six labels
+            const busy = hours.map(Number).filter(h => timeData[h] > 0);
+            const first = busy.length ? Math.min(...busy) : 0;
+            const last = busy.length ? Math.max(...busy) : 23;
+            drawChart('time-chart', data, layout, {
+                xaxis: {
+                    range: [first - 0.5, last + 0.5],
+                    tick0: first,
+                    dtick: Math.ceil((last - first + 1) / 6)
+                }
+            });
         }
 
         function createDayOfWeekChart(shifts) {
@@ -645,7 +691,9 @@
                 height: 400
             };
             
-            Plotly.newPlot('day-chart', data, layout);
+            drawChart('day-chart', data, layout, {
+                xaxis: { tickvals: dayNames, ticktext: dayNames.map(day => day.slice(0, 3)) }
+            });
         }
 
         function createProductivityTrendChart(shifts) {
@@ -674,7 +722,17 @@
                 height: 400
             };
             
-            Plotly.newPlot('trend-chart', data, layout);
+            // On a phone, label about four of the dates, like "Oct 29"
+            const labelled = sortedShifts.filter((_, i) => i % Math.ceil(sortedShifts.length / 4) === 0)
+                .map(shift => new Date(shift.start_time));
+            drawChart('trend-chart', data, layout, {
+                title: 'Leads per Hour Trend',
+                xaxis: {
+                    tickvals: labelled.map(date => date.toLocaleDateString()),
+                    ticktext: labelled.map(date =>
+                        date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
+                }
+            });
         }
 
         function createComparisonChart(todayLeads, avgLeads) {
@@ -693,7 +751,7 @@
                 height: 400
             };
             
-            Plotly.newPlot('comparison-chart', data, layout);
+            drawChart('comparison-chart', data, layout, { title: 'Leads: Today vs Average' });
         }
 
         function formatTimeDisplay(seconds) {
@@ -752,29 +810,31 @@
                 dateData[date] = (dateData[date] || 0) + shift.lead_count;
             });
             
-            // Convert to format needed by plotly
-            const dates = Object.keys(dateData);
-            const values = Object.values(dateData);
-            
-            // Calculate week and day for heatmap
-            const weeks = [];
-            const days = [];
-            const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-            
-            dates.forEach(date => {
-                const d = new Date(date);
-                const weekNum = Math.floor((d - new Date(d.getFullYear(), 0, 1)) / (7 * 24 * 60 * 60 * 1000));
-                weeks.push(weekNum);
-                days.push(dayNames[d.getDay() === 0 ? 6 : d.getDay() - 1]);
-            });
+            // List every day from first to last, leaving days off empty. Otherwise the days
+            // on either side would stretch to fill the gap.
+            const worked = Object.keys(dateData).sort();
+            const dates = [];
+            if (worked.length) {
+                const [year, month, day] = worked[0].split('-').map(Number);
+                for (let i = 0; dates[dates.length - 1] !== worked[worked.length - 1]; i++) {
+                    dates.push(localDateKey(new Date(year, month - 1, day + i)));
+                }
+            }
+            const values = dates.map(date => dateData[date] ?? null);
             
             const data = [{
                 z: [values],
                 x: dates,
                 y: ['Leads'],
                 type: 'heatmap',
-                colorscale: 'Greens',
-                showscale: true
+                // Darker means more. Even 0 leads is tinted, so it differs from a day off.
+                colorscale: [[0, '#d9f0d3'], [0.5, '#41ab5d'], [1, '#00441b']],
+                zmin: 0,
+                zmax: Math.max(...values, 1), // Plotly ignores zmin without this
+                xgap: 1,
+                hoverongaps: false,
+                showscale: true,
+                colorbar: onPhone() ? { thickness: 12 } : {}
             }];
             
             const layout = {
@@ -782,7 +842,13 @@
                 margin: { l: 50, r: 25, b: 25, t: 50, pad: 4 }
             };
             
-            Plotly.newPlot('calendar-heatmap', data, layout);
+            drawChart('calendar-heatmap', data, layout, {
+                title: 'Leads per Day',
+                height: 180,
+                xaxis: { nticks: 4, tickformat: '%b %-d' },
+                yaxis: { showticklabels: false, ticks: '' },
+                margin: { l: 10, r: 10, t: 45, b: 35 }
+            });
         }
 
         // Updated createGaugeCharts function with 15 as the daily goal
@@ -818,8 +884,8 @@
                 }
             }];
             
-            const layout = { width: 300, height: 200, margin: { t: 25, b: 25, l: 25, r: 25 } };
-            Plotly.newPlot('goal-gauge', gaugeData, layout);
+            const layout = { height: 200, margin: { t: 25, b: 25, l: 25, r: 25 } };
+            Plotly.newPlot('goal-gauge', gaugeData, layout, { responsive: true, displayModeBar: false });
             
             // Efficiency gauge
             const currentEfficiency = data.current_efficiency || 0; // Leads per hour for current shift
@@ -847,8 +913,8 @@
                 }
             }];
             
-            const efficiencyLayout = { width: 300, height: 200, margin: { t: 50, b: 25, l: 25, r: 25 } };
-            Plotly.newPlot('efficiency-gauge', efficiencyData, efficiencyLayout);
+            const efficiencyLayout = { height: 200, margin: { t: 50, b: 25, l: 25, r: 25 } };
+            Plotly.newPlot('efficiency-gauge', efficiencyData, efficiencyLayout, { responsive: true, displayModeBar: false });
         }
 
         // Helper function to calculate streak data
@@ -978,7 +1044,10 @@
 
             let paceText = 'N/A'; // Default text
             // Only calculate pace if some time has passed to avoid division by zero/infinity
-            if (elapsedSeconds > 5) {
+            if (currentLeads > 0 && elapsedSeconds > 5) {
+                // Same unit as updateCurrentPace, which rewrites this every second
+                paceText = `${(elapsedSeconds / 60 / currentLeads).toFixed(1)} min/lead`;
+            } else if (elapsedSeconds > 5) {
                 const elapsedHours = elapsedSeconds / 3600;
                 const pace = (currentLeads / elapsedHours);
                 paceText = `${pace.toFixed(1)} leads/hr`;

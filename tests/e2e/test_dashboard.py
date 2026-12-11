@@ -230,13 +230,113 @@ def test_streak_grows_when_first_lead_of_day_is_logged(page, app_url, make_shift
     expect_streaks(page, 2, 2)
 
 
-@pytest.mark.browser_context_args(
-    viewport={"width": 393, "height": 659}, is_mobile=True, has_touch=True
-)
-def test_page_fits_a_phone_screen(page, app_url, make_shift):
-    make_shift(hours=2, lead_minutes=[10, 20, 30, 40])
+def phone(width):
+    return pytest.mark.browser_context_args(
+        viewport={"width": width, "height": 659},
+        is_mobile=True,
+        has_touch=True,
+        timezone_id="UTC",
+    )
+
+
+@pytest.fixture
+def phone_page(page, app_url, make_shift):
+    """The dashboard with a month of shifts, at whatever size the test asks for."""
+    for days in range(1, 29):
+        make_shift(
+            start=BASE_TIME - timedelta(days=days, hours=days % 5),
+            hours=8,
+            lead_minutes=range(10, 480, 30 + days),
+        )
+    page.goto(app_url)
+    expect(page.locator("#calendar-heatmap .main-svg").first).to_be_attached()
+    expect(page.locator("#efficiency-gauge .main-svg").first).to_be_attached()
+    return page
+
+
+def check_phone_layout(page, width):
+    assert page.evaluate("document.documentElement.scrollWidth") == width
+    expect(page.locator(".modebar-btn")).to_have_count(0)
+    for chart in CHARTS:
+        labels = page.locator(f"#{chart} .xaxislayer-above text").evaluate_all(
+            "all => all.map(e => e.getBoundingClientRect()).map(r => [r.left, r.right])"
+        )
+        assert len(labels) >= 2, chart
+        labels.sort()
+        for (_, right), (left, _) in zip(labels, labels[1:]):
+            assert right < left, f"{chart} labels overlap"
+        assert labels[0][0] >= 0 and labels[-1][1] <= width, chart
+
+
+@phone(393)
+def test_charts_fit_a_phone_screen(phone_page):
+    check_phone_layout(phone_page, 393)
+
+
+@phone(320)
+def test_charts_fit_a_small_phone_screen(phone_page):
+    check_phone_layout(phone_page, 320)
+
+
+@phone(393)
+@pytest.mark.parametrize("chart", CHARTS + GAUGES)
+def test_swiping_over_a_chart_scrolls_the_page(phone_page, chart):
+    page = phone_page
+    page.locator(f"#{chart}").evaluate(
+        "e => e.scrollIntoView({block: 'center', behavior: 'instant'})"
+    )
+    box = page.locator(f"#{chart}").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    before = page.evaluate("scrollY")
+
+    # Swipe down, which scrolls back up, so the last chart has room to move too.
+    touch = page.context.new_cdp_session(page)
+    touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    for step in range(1, 11):
+        touch.send(
+            "Input.dispatchTouchEvent",
+            {"type": "touchMove", "touchPoints": [{"x": x, "y": y + 12 * step}]},
+        )
+    touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+    page.wait_for_function("before => before - scrollY > 50", arg=before, timeout=3000)
+
+
+def test_current_pace_appears_once_and_keeps_its_unit(page, app_url, make_shift, recent_start):
+    make_shift(start=recent_start, hours=None, lead_minutes=[5, 10, 15])
+
+    page.goto(app_url)
+
+    pace = page.locator("[id=current-pace]")
+    expect(pace).to_have_count(1)
+    expect(pace).to_contain_text("min/lead")
+    # The 30-second refresh calls updatePaceDisplay. Read it before the timer rewrites it.
+    refreshed = page.evaluate(
+        "() => { updatePaceDisplay(3, 3600); return document.getElementById('current-pace').textContent; }"
+    )
+    assert refreshed == "20.0 min/lead"
+
+
+@pytest.mark.browser_context_args(timezone_id="America/New_York")
+def test_heatmap_leaves_days_off_blank_and_darkens_with_leads(page, app_url, make_shift):
+    # Spans the clocks going back on Nov 1, with one day off and one day without leads.
+    make_shift(start=datetime(2026, 11, 3, 15, 0), hours=2, lead_minutes=[10, 20, 30])
+    make_shift(start=datetime(2026, 10, 31, 15, 0), hours=2, lead_minutes=[10])
+    make_shift(start=datetime(2026, 11, 1, 15, 0), hours=2)
 
     page.goto(app_url)
     expect(page.locator("#calendar-heatmap .main-svg").first).to_be_attached()
 
-    assert page.evaluate("document.documentElement.scrollWidth") == 393
+    dates, values, scale = page.evaluate(
+        "() => { const t = document.getElementById('calendar-heatmap').data[0];"
+        " return [t.x, t.z[0], t.colorscale]; }"
+    )
+    assert dates == ["2026-10-31", "2026-11-01", "2026-11-02", "2026-11-03"]
+    assert values == [1, 0, None, 3]
+    # The range Plotly really used, which is not always the one asked for
+    assert page.evaluate(
+        "() => { const t = document.getElementById('calendar-heatmap')._fullData[0];"
+        " return [t.zmin, t.zmax]; }"
+    ) == [0, 3]
+    brightness = [sum(bytes.fromhex(color[1:])) for _, color in scale]
+    assert brightness == sorted(brightness, reverse=True)
