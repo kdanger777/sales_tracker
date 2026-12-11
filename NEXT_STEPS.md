@@ -6,8 +6,8 @@ The test suite and bug fixes are merged into `main`, and the local `sales_env` i
 
 Double-click duplicates and small sample sizes are fine as they are. The code is `generateSmartInsights` in `templates/index.html`.
 
-- **Sparse results:** on fresh seed data, the insights mostly said "Keep collecting data" and gave no recommendations at all. Start here. A weekday or start hour needs at least two shifts to count, and `seed_data.py` only creates five completed shifts.
-- **Seed data:** `seed_data.py` says it creates at most one shift per day, but it can put two on the same day. Fix that and seed several weeks of shifts before changing the insight thresholds.
+- **Chance results:** the seed data is random with no built-in patterns, yet the insights still name "best" and "worst" days and hours. A weekday or start hour only needs two shifts to count. Don't shape the seed data to suit the insights.
+- **Sparse results:** now that `seed_data.py` creates about six weeks of shifts, recommendations appeared in all 10 sample runs. "Keep collecting data" can still show when no day stands out.
 - **Shift start times only:** the hour-based insights use when a shift started, not when each lead came in, so the "most effective" hour may not match the hourly chart.
 
 ## Setting up

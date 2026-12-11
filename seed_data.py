@@ -10,10 +10,13 @@ fake = Faker()
 
 EASTERN = tz.gettz("America/New_York")
 
+HISTORY_DAYS = 42
+
 def seed_data(app=None):
     """Populate the database with fake shifts and leads for testing,
-    ensuring a maximum of 1 shift per day. Each completed shift lasts approx. 3.5 to 4.2 hours,
-    biased towards 4 hours."""
+    with roughly 1 shift per day worked.
+    Days worked, start times and lead counts are random, with no built-in pattern.
+    Each completed shift lasts approx. 3.5 to 4.2 hours, biased towards 4 hours."""
     app = app or create_app()
     
     with app.app_context():
@@ -23,10 +26,12 @@ def seed_data(app=None):
         db.session.commit()
         
         print("Creating fake completed shifts with leads...")
-        for _ in range(5):
-            # Start a shift sometime in the past 1-10 days, between 9am and 2pm Eastern.
+        # Pick different days from the past six weeks, leaving today for the active shift
+        days_worked = random.sample(range(1, HISTORY_DAYS + 1), random.randint(20, 30))
+        for days_ago in sorted(days_worked, reverse=True):
+            # Start each shift between 9am and 2pm Eastern.
             # The database stores UTC, so convert once the local time is chosen.
-            base_date = datetime.now(EASTERN) - timedelta(days=random.randint(1, 10))
+            base_date = datetime.now(EASTERN) - timedelta(days=days_ago)
             start_hour = random.randint(9, 14)
             local_start = base_date.replace(hour=start_hour, minute=0, second=0, microsecond=0)
             shift_start = local_start.astimezone(timezone.utc)
@@ -51,7 +56,8 @@ def seed_data(app=None):
         
         print("Creating one active shift with leads...")
         # Create one active shift (no end_time) with a few leads
-        active_shift_start = datetime.now(timezone.utc) - timedelta(hours=random.randint(1, 3))
+        now = datetime.now(timezone.utc)
+        active_shift_start = now - timedelta(hours=random.randint(1, 3))
         active_shift = Shift(start_time=active_shift_start, end_time=None)
         db.session.add(active_shift)
         db.session.commit()
@@ -59,7 +65,7 @@ def seed_data(app=None):
         # Generate a few leads for the active shift using a similar distribution:
         num_leads = min(int(random.triangular(3, 21, 15)), 20)
         for _ in range(num_leads):
-            lead_time = active_shift_start + timedelta(minutes=random.randint(0, 60))
+            lead_time = active_shift_start + (now - active_shift_start) * random.random()
             lead = Lead(shift_id=active_shift.id, timestamp=lead_time, notes=fake.sentence())
             db.session.add(lead)
         db.session.commit()
