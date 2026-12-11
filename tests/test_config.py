@@ -21,6 +21,7 @@ def test_testing_config_ignores_secret_key_env(monkeypatch):
 
 def test_normal_config_still_uses_environment(monkeypatch, tmp_path):
     target = tmp_path / "configured.db"
+    monkeypatch.setenv("LOCAL_DEV", "1")
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{target}")
     monkeypatch.setenv("SECRET_KEY", "from-env")
 

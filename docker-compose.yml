@@ -1,17 +1,12 @@
-version: '3'
-
+# Runs the app the way a host would. Set APP_PASSWORD and SECRET_KEY first.
 services:
   web:
     build: .
     ports:
-      - "8000:7000"
-      - "5678:5678"  # Python debugger port
+      - "127.0.0.1:8000:5000"  # Only reachable from this computer
     volumes:
       - ./data:/app/data
-      - .:/app  # Mount the entire application for live code changes
     environment:
-      - FLASK_APP=app.py
-      - FLASK_DEBUG=1  # Enable Flask debug mode
-      - PYTHONDONTWRITEBYTECODE=1  # Don't write .pyc files
-      - PYTHONUNBUFFERED=1  # Don't buffer Python output
-    restart: always
+      APP_PASSWORD: ${APP_PASSWORD:?set a password of at least 12 characters}
+      SECRET_KEY: ${SECRET_KEY:?set a random key of at least 32 characters}
+    restart: unless-stopped

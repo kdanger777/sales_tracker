@@ -287,10 +287,25 @@
             </div>
         </div>
 
+        {% if login_enabled %}
+        <form method="post" action="{{ url_for('logout') }}" class="text-center my-4">
+            <button class="btn btn-link text-muted">Sign out</button>
+        </form>
+        {% endif %}
     </div>
 
     <script src="{{ url_for('static', filename='js/insights.js') }}"></script>
     <script>
+        // Goes to the sign-in page if this device is no longer signed in
+        async function apiFetch(...args) {
+            const response = await fetch(...args);
+            if (response.status === 401) {
+                window.location.href = '/login';
+                return new Promise(() => {}); // Stop here, the page is about to change
+            }
+            return response;
+        }
+
         // Global variables
         let timer;
         let seconds = 0;
@@ -360,7 +375,7 @@
         async function startShift() {
             try {
                 console.log("Starting shift...");
-                const response = await fetch('/api/shift/start', {
+                const response = await apiFetch('/api/shift/start', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'}
                 });
@@ -396,7 +411,7 @@
                     return;
                 }
                 
-                const response = await fetch('/api/shift/end', {
+                const response = await apiFetch('/api/shift/end', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
@@ -465,7 +480,7 @@
                 const notesElement = document.getElementById('lead-notes');
                 const notes = notesElement ? notesElement.value : '';
                 
-                const response = await fetch('/api/lead/add', {
+                const response = await apiFetch('/api/lead/add', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
@@ -506,7 +521,7 @@
         
         async function loadStats() {
             try {
-                const response = await fetch('/api/stats');
+                const response = await apiFetch('/api/stats');
                 const data = await response.json();
                 
                 console.log("Stats data:", data);  // Add this line
@@ -772,7 +787,7 @@
         // Add after the shift functions
         async function checkActiveShift() {
             try {
-                const response = await fetch('/api/shift/active');
+                const response = await apiFetch('/api/shift/active');
                 const data = await response.json();
                 
                 if (data.active_shift) {
@@ -960,7 +975,7 @@
         // Function to fetch active shift data and update relevant UI elements
         async function updateActiveShiftDisplay() {
             try {
-                const response = await fetch('/api/shift/active'); // Endpoint for active shift data
+                const response = await apiFetch('/api/shift/active'); // Endpoint for active shift data
 
                 // Check if shift is active
                 if (!response.ok || response.status === 404) {

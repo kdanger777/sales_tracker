@@ -37,3 +37,6 @@ pip-log.txt
 pip-delete-this-directory.txt
 *.db
 data/
+instance/
+sales_env/
+tests/

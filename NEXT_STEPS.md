@@ -1,6 +1,14 @@
 # Next steps
 
-The test suite and bug fixes are merged into `main`, and the local `sales_env` is on Python 3.11.
+The goal is to use the app on a real phone while out selling. The login and safety checks are in `main`. Nothing is online yet.
+
+## What to do next
+
+1. **Pick a host.** It needs HTTPS, support for the `Dockerfile`, and permanent storage mounted at `/app/data`. Without that storage, leads are lost on restart. The container runs as user 5678, which must be able to write there.
+2. **Test the Docker image.** It hasn't been built since the `Dockerfile` changed.
+3. **Put it online** with `APP_PASSWORD` (12+ characters) and `SECRET_KEY` (32+ characters) set in the host's settings, never in git. Don't set `LOCAL_DEV` there. Make a key with `python -c "import secrets; print(secrets.token_hex(32))"`.
+4. **Set up backups** of the live database, and test restoring one.
+5. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later.
 
 ## Smart insights
 
@@ -21,11 +29,15 @@ uv pip install -r requirements-dev.txt
 playwright install chromium
 ```
 
-To replace everything in the configured database with fake data:
+Create a file called `.env` containing `LOCAL_DEV=1`. It marks this as your own computer, so no password is needed and only this computer can connect. Without it, the app won't start unless a password and secret key are set.
+
+To replace everything in the local database with fake data:
 
 ```bash
 python seed_data.py
 ```
+
+It refuses to run without `LOCAL_DEV=1`, so it can't wipe the live database by accident.
 
 ## Running the tests
 
@@ -36,8 +48,8 @@ pytest -m "not e2e"     # skip the browser tests, about 2 seconds
 
 ## Running the app
 
-`python app.py` listens on all network interfaces, and `/admin/db` has no login. To keep it local:
-
 ```bash
-flask --app app run --host 127.0.0.1 --port 5007
+flask --app app run --debug --host 127.0.0.1 --port 5007
 ```
+
+Code changes load by themselves, so just refresh the page.

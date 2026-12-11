@@ -55,16 +55,6 @@ def test_page_loads_with_no_data(page, app_url):
     expect(page.locator("#total-leads")).to_have_text("0")
 
 
-def test_admin_page_lists_tables(page, app_url, make_shift):
-    make_shift(hours=1, lead_minutes=[5])
-
-    page.goto(f"{app_url}/admin/db")
-
-    expect(page.get_by_role("heading", name="shift")).to_be_visible()
-    expect(page.get_by_role("heading", name="lead")).to_be_visible()
-    expect(page.get_by_text("seeded lead")).to_be_visible()
-
-
 def number_in(page, gauge):
     return float(page.locator(f"#{gauge} .number").text_content())
 

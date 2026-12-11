@@ -7,3 +7,6 @@ __pycache__/
 sales_env/
 venv/
 test-results/
+
+.env
+data/

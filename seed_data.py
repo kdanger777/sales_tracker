@@ -18,6 +18,9 @@ def seed_data(app=None):
     Days worked, start times and lead counts are random, with no built-in pattern.
     Each completed shift lasts approx. 3.5 to 4.2 hours, biased towards 4 hours."""
     app = app or create_app()
+    if not (app.config.get("LOCAL_DEV") or app.config.get("TESTING")):
+        raise SystemExit("Not seeding: this would delete every real shift and lead. "
+                         "It only runs on your own computer, with LOCAL_DEV=1 in .env.")
     
     with app.app_context():
         # Clear existing data from the tables
