@@ -36,12 +36,9 @@ def create_app(config_class=Config):
     init_routes(app)
     
     # Create database tables
+    # If the database can't be opened, stop here. Starting anyway would fail every save.
     with app.app_context():
-        try:
-            db.create_all()
-            app.logger.info("Database tables created successfully")
-        except Exception as e:
-            app.logger.error(f"Error creating database tables: {str(e)}")
+        db.create_all()
     
     return app
 

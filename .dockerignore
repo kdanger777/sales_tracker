@@ -40,3 +40,6 @@ data/
 instance/
 sales_env/
 tests/
+.DS_Store
+.pytest_cache/
+*:launch.json

@@ -4,11 +4,16 @@ The goal is to use the app on a real phone while out selling. The login and safe
 
 ## What to do next
 
-1. **Pick a host.** It needs HTTPS, support for the `Dockerfile`, and permanent storage mounted at `/app/data`. Without that storage, leads are lost on restart. The container runs as user 5678, which must be able to write there.
-2. **Test the Docker image.** It hasn't been built since the `Dockerfile` changed.
-3. **Put it online** with `APP_PASSWORD` (12+ characters) and `SECRET_KEY` (32+ characters) set in the host's settings, never in git. Don't set `LOCAL_DEV` there. Make a key with `python -c "import secrets; print(secrets.token_hex(32))"`.
-4. **Set up backups** of the live database, and test restoring one.
-5. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later.
+1. **Pick a host.** It needs HTTPS, support for the `Dockerfile`, and permanent storage mounted at `/app/data`. Without that storage, leads are lost on restart. Run exactly one copy of the app: the database is a single SQLite file, and wrong password guesses are counted in memory.
+2. **Put it online** with `APP_PASSWORD` (12+ characters) and `SECRET_KEY` (32+ characters) set in the host's settings, never in git. Don't set `LOCAL_DEV` there. Make a key with `python -c "import secrets; print(secrets.token_hex(32))"`.
+3. **Set up backups** of the live database, and test restoring one.
+4. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later.
+
+## The Docker image
+
+`docker-entrypoint.sh` starts as root only to give `/app/data` to the app's user (5678), because hosts usually mount storage there owned by root. Then it drops root. If the database can't be opened, the app refuses to start rather than failing every save.
+
+Tested on 2026-12-11: it refuses to start without the password and key, the login works, leads save, and they survive restarts and a fresh container on the same storage, including root-owned storage.
 
 ## Smart insights
 
