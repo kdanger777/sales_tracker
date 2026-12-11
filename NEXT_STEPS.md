@@ -7,7 +7,8 @@ The goal is to use the app on a real phone while out selling. The login and safe
 1. **Set up the home server** (see [Self-hosting](#self-hosting)): Docker and Tailscale on the server, Tailscale on the phone.
 2. **Put it online** with `docker compose`, then `tailscale serve` for HTTPS.
 3. **Set up backups** of the live database, and test restoring one.
-4. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later.
+4. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later, along with its location.
+5. **Show each shift's path** on a map, from the stored lead locations. Seed data will need random locations too.
 
 ## Self-hosting
 
@@ -53,6 +54,12 @@ Changing `APP_PASSWORD` signs every device out.
 `docker-entrypoint.sh` starts as root only to give `/app/data` to the app's user (5678), because hosts usually mount storage there owned by root. Then it drops root. If the database can't be opened, the app refuses to start rather than failing every save.
 
 Tested on 2026-12-11: it refuses to start without the password and key, the login works, leads save, and they survive restarts and a fresh container on the same storage, including root-owned storage.
+
+## Lead locations
+
+Each lead is saved first. The page then asks the phone for a fresh location and sends it to `POST /api/lead/<id>/location`, which stores it in the `lead_location` table: latitude, longitude, accuracy in metres, and when the phone took the reading. The browser reuses a reading for at most 10 seconds, so a lead is never placed at an earlier door. If location is off or no reading arrives within 15 seconds, the lead keeps no location and a note under the button says so. The permission prompt appears when a shift starts.
+
+`lead_location` is its own table because `create_all()` adds new tables to an existing database but never adds columns, and there are no migrations. Points with a large accuracy, such as readings based on cell towers, are vague, and the path display should skip or soften them.
 
 ## Smart insights
 

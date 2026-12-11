@@ -22,6 +22,22 @@ class Lead(db.Model):
     timestamp = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     shift_id = db.Column(db.Integer, db.ForeignKey('shift.id'))
     notes = db.Column(db.Text, nullable=True)
+    location = db.relationship('LeadLocation', backref='lead', uselist=False)
+
+
+class LeadLocation(db.Model):
+    """Where the phone was when a lead was logged, for showing a shift's path.
+
+    A separate table rather than columns on Lead: create_all() adds new tables to an
+    existing database but never adds columns, and the app has no migrations.
+    """
+    __tablename__ = 'lead_location'
+    id = db.Column(db.Integer, primary_key=True)
+    lead_id = db.Column(db.Integer, db.ForeignKey('lead.id'), unique=True, nullable=False)
+    latitude = db.Column(db.Float, nullable=False)
+    longitude = db.Column(db.Float, nullable=False)
+    accuracy_m = db.Column(db.Float, nullable=False)  # Radius in metres; large means vague
+    captured_at = db.Column(db.DateTime, nullable=False)  # When the phone took the reading, UTC
 
 def ensure_timezone_aware(dt):
     """Make sure a datetime has timezone info, adding UTC if missing."""

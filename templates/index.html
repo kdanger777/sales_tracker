@@ -111,6 +111,7 @@
                         <div class="d-grid gap-2 mt-3">
                             <button id="log-lead-btn" class="btn btn-primary btn-lg" disabled>Log New Lead</button>
                         </div>
+                        <p id="location-note" class="text-muted small mt-2 mb-0" hidden></p>
                     </div>
                 </div>
             </div>
@@ -394,6 +395,7 @@
                 // Start timer
                 startTimer();
                 debugState();
+                askForLocation();
                 
                 // Begin the periodic updates that keep today's figures current
                 updateActiveShiftDisplay();
@@ -461,6 +463,66 @@
             }
         }
         
+        // Where each lead happened, for showing a shift's path later. The reading is taken
+        // after the lead is saved, so tapping stays instant, and it is never reused for a
+        // later lead: a stale reading would put the lead at the previous door.
+        const LOCATION_OPTIONS = {enableHighAccuracy: true, timeout: 15000, maximumAge: 10000};
+        const PERMISSION_DENIED = 1;
+        const locationNote = document.getElementById('location-note');
+
+        function getPosition() {
+            return new Promise((resolve, reject) => {
+                if (!('geolocation' in navigator)) {
+                    reject({code: PERMISSION_DENIED});
+                    return;
+                }
+                navigator.geolocation.getCurrentPosition(resolve, reject, LOCATION_OPTIONS);
+            });
+        }
+
+        function showLocationProblem(error) {
+            locationNote.textContent = error.code === PERMISSION_DENIED
+                ? 'Location is off, so leads are saved without where they happened.'
+                : "Couldn't get a location for the last lead. It was saved without one.";
+            locationNote.hidden = false;
+        }
+
+        // Asks for permission when the shift starts, so the prompt doesn't interrupt a lead
+        async function askForLocation() {
+            try {
+                await getPosition();
+                locationNote.hidden = true;
+            } catch (error) {
+                showLocationProblem(error);
+            }
+        }
+
+        async function attachLocation(leadId) {
+            let position;
+            try {
+                position = await getPosition();
+            } catch (error) {
+                showLocationProblem(error);
+                return;
+            }
+            locationNote.hidden = true;
+            try {
+                const response = await apiFetch(`/api/lead/${leadId}/location`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        latitude: position.coords.latitude,
+                        longitude: position.coords.longitude,
+                        accuracy: position.coords.accuracy,
+                        captured_at: position.timestamp
+                    })
+                });
+                if (!response.ok) console.warn('Location not saved:', response.status);
+            } catch (error) {
+                console.warn('Location not saved:', error);
+            }
+        }
+
         // Ignores repeat clicks so a double-click logs one lead. The cooldown matters
         // because a request can finish before the second click of a double-click lands.
         const LOG_LEAD_COOLDOWN_MS = 500;
@@ -508,6 +570,8 @@
                     
                     // Update pace
                     updateCurrentPace();
+
+                    attachLocation(data.lead_id); // Not awaited: the lead is already saved
                 } else {
                     alert(`Failed to log lead: ${data.error}`);
                 }
