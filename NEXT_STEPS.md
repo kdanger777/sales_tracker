@@ -4,10 +4,49 @@ The goal is to use the app on a real phone while out selling. The login and safe
 
 ## What to do next
 
-1. **Pick a host.** It needs HTTPS, support for the `Dockerfile`, and permanent storage mounted at `/app/data`. Without that storage, leads are lost on restart. Run exactly one copy of the app: the database is a single SQLite file, and wrong password guesses are counted in memory.
-2. **Put it online** with `APP_PASSWORD` (12+ characters) and `SECRET_KEY` (32+ characters) set in the host's settings, never in git. Don't set `LOCAL_DEV` there. Make a key with `python -c "import secrets; print(secrets.token_hex(32))"`.
+1. **Set up the home server** (see [Self-hosting](#self-hosting)): Docker and Tailscale on the server, Tailscale on the phone.
+2. **Put it online** with `docker compose`, then `tailscale serve` for HTTPS.
 3. **Set up backups** of the live database, and test restoring one.
 4. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later.
+
+## Self-hosting
+
+The app runs on an always-on Linux server at home. The phone reaches it over Tailscale, a private network between your own devices. Nothing is opened to the internet, and Tailscale provides the HTTPS the login cookie needs.
+
+Run exactly one copy of the app. The database is a single SQLite file, and wrong password guesses are counted in memory.
+
+### Once
+
+1. On the server, install Docker with the compose plugin, and Tailscale. Run `sudo tailscale up` and sign in.
+2. In the Tailscale admin console, under DNS, turn on MagicDNS and HTTPS Certificates.
+3. Install the Tailscale app on the phone and sign in to the same account.
+
+### Put it online
+
+```bash
+git clone https://github.com/kdanger777/sales_tracker.git
+cd sales_tracker
+
+# The password and key live in .env, which git ignores. Never put LOCAL_DEV=1 here.
+read -rsp "Password (12+ characters): " pw; echo
+printf 'APP_PASSWORD=%s\nSECRET_KEY=%s\n' "$pw" "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" > .env
+chmod 600 .env
+
+docker compose up -d --build
+sudo tailscale serve --bg 8000
+```
+
+`tailscale serve` prints the address, something like `https://server-name.tailnet-name.ts.net`. Open it on the phone and add it to the home screen.
+
+The app restarts by itself after a crash or a reboot, as long as Docker starts at boot (`sudo systemctl enable docker`). Leads are stored in `data/` inside the repo folder.
+
+### Update
+
+```bash
+git pull && docker compose up -d --build
+```
+
+Changing `APP_PASSWORD` signs every device out.
 
 ## The Docker image
 
