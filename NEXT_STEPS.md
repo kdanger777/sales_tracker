@@ -57,7 +57,7 @@ Tested on 2026-12-11: it refuses to start without the password and key, the logi
 
 ## Lead locations
 
-Each lead is saved first. The page then asks the phone for a fresh location and sends it to `POST /api/lead/<id>/location`, which stores it in the `lead_location` table: latitude, longitude, accuracy in metres, and when the phone took the reading. The browser reuses a reading for at most 10 seconds, so a lead is never placed at an earlier door. If location is off or no reading arrives within 15 seconds, the lead keeps no location and a note under the button says so. The permission prompt appears when a shift starts.
+Each lead is saved first. The page then asks the phone for a fresh location and sends it to `POST /api/lead/<id>/location`, which stores it in the `lead_location` table: latitude, longitude, accuracy in metres, and when the phone took the reading. The page uses only a reading taken at most 10 seconds before the tap, so a lead is never placed at an earlier door. It checks each reading's own time because iOS Safari hands back old cached readings even when asked not to (seen on an iPhone on 2026-12-11). If location is off or no reading arrives within 15 seconds, the lead keeps no location and a note under the button says so. The permission prompt appears when a shift starts.
 
 `lead_location` is its own table because `create_all()` adds new tables to an existing database but never adds columns, and there are no migrations. Points with a large accuracy, such as readings based on cell towers, are vague, and the path display should skip or soften them.
 

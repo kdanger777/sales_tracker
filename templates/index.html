@@ -464,19 +464,39 @@
         }
         
         // Where each lead happened, for showing a shift's path later. The reading is taken
-        // after the lead is saved, so tapping stays instant, and it is never reused for a
-        // later lead: a stale reading would put the lead at the previous door.
-        const LOCATION_OPTIONS = {enableHighAccuracy: true, timeout: 15000, maximumAge: 10000};
+        // after the lead is saved, so tapping stays instant. A stale reading would put the
+        // lead at the previous door, and iOS Safari hands back cached readings even when
+        // asked not to, so each reading's own time is checked here.
+        const MAX_READING_AGE_MS = 10000; // Before the tap
+        const LOCATION_TIMEOUT_MS = 15000;
         const PERMISSION_DENIED = 1;
+        const LOCATION_TIMED_OUT = 3;
         const locationNote = document.getElementById('location-note');
 
-        function getPosition() {
+        // Resolves with the first reading taken no earlier than MAX_READING_AGE_MS before `since`
+        function getFreshPosition(since) {
             return new Promise((resolve, reject) => {
                 if (!('geolocation' in navigator)) {
                     reject({code: PERMISSION_DENIED});
                     return;
                 }
-                navigator.geolocation.getCurrentPosition(resolve, reject, LOCATION_OPTIONS);
+                let watchId = null;
+                const finish = (settle, value) => {
+                    clearTimeout(timer);
+                    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+                    settle(value);
+                };
+                const timer = setTimeout(() => finish(reject, {code: LOCATION_TIMED_OUT}), LOCATION_TIMEOUT_MS);
+                watchId = navigator.geolocation.watchPosition(
+                    (position) => {
+                        if (position.timestamp >= since - MAX_READING_AGE_MS) finish(resolve, position);
+                    },
+                    (error) => {
+                        // Other errors can clear up while watching; the timer ends the wait
+                        if (error.code === PERMISSION_DENIED) finish(reject, error);
+                    },
+                    {enableHighAccuracy: true, maximumAge: 0, timeout: LOCATION_TIMEOUT_MS}
+                );
             });
         }
 
@@ -490,17 +510,17 @@
         // Asks for permission when the shift starts, so the prompt doesn't interrupt a lead
         async function askForLocation() {
             try {
-                await getPosition();
+                await getFreshPosition(Date.now());
                 locationNote.hidden = true;
             } catch (error) {
-                showLocationProblem(error);
+                if (error.code === PERMISSION_DENIED) showLocationProblem(error);
             }
         }
 
-        async function attachLocation(leadId) {
+        async function attachLocation(leadId, tappedAt) {
             let position;
             try {
-                position = await getPosition();
+                position = await getFreshPosition(tappedAt);
             } catch (error) {
                 showLocationProblem(error);
                 return;
@@ -531,6 +551,7 @@
         async function logLead() {
             if (logLeadLocked) return;
             logLeadLocked = true;
+            const tappedAt = Date.now();
 
             try {
                 if (!activeShiftId) {
@@ -571,7 +592,7 @@
                     // Update pace
                     updateCurrentPace();
 
-                    attachLocation(data.lead_id); // Not awaited: the lead is already saved
+                    attachLocation(data.lead_id, tappedAt); // Not awaited: the lead is already saved
                 } else {
                     alert(`Failed to log lead: ${data.error}`);
                 }
