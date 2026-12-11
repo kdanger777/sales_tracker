@@ -196,3 +196,17 @@ def test_daily_progress_keeps_todays_total_across_shifts(page, app_url, dialogs)
     expect(page.locator("#lead-count")).to_have_text("1")
     expect(page.locator("#daily-progress-text")).to_have_text("2/15 Leads (13%)")
     expect(page.locator("#goal-gauge .number")).to_have_text("2")
+
+
+def test_timer_runs_at_normal_speed_after_reload(page, app_url, make_shift, recent_start):
+    make_shift(start=recent_start, hours=None, lead_minutes=[5])
+    page.goto(app_url)
+    expect(page.locator("#end-shift-btn")).to_be_visible()
+    page.wait_for_timeout(1000)  # Let both load-time checks finish
+
+    before = page.evaluate("[seconds, performance.now()]")
+    page.wait_for_timeout(4000)
+    after = page.evaluate("[seconds, performance.now()]")
+
+    real_seconds = (after[1] - before[1]) / 1000
+    assert abs((after[0] - before[0]) - real_seconds) <= 1.5

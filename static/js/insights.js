@@ -14,7 +14,11 @@ const INSIGHT_RULES = {
     goalDays: 10,
     minGoalDays: 3,
     maxExtraMinutes: 120,  // Never suggest working longer than this
-    maxPerCard: 2
+    maxPerCard: 2,
+    minFadeHours: 1,       // Shorter shifts have no meaningful first and second half
+    usualPaceHours: 1,     // The usual pace counts as much as this many hours of today
+    minPaceMinutes: 30,    // With no history, wait this long before predicting
+    minPaceLeads: 3        // ...and for this many leads
 };
 
 const HOUR_MS = 3600000;
@@ -219,6 +223,42 @@ function hourInsights(shifts) {
     };
 }
 
+// Compares the first and second half of each shift.
+function fadeInsight(allShifts) {
+    const shifts = allShifts.filter(s => s.hours >= INSIGHT_RULES.minFadeHours);
+    const total = sumOf(shifts.map(s => s.leads));
+    if (shifts.length < INSIGHT_RULES.minGroupShifts || total === 0) return {};
+
+    // Moves each shift's leads along together, wrapping at the end, as compareHours does
+    const secondHalfLeads = shiftBy => sumOf(shifts.map(s => {
+        const move = shiftBy(s.hours);
+        return s.leadOffsets.filter(offset => {
+            const at = offset + move;
+            return (at > s.hours ? at - s.hours : at) >= s.hours / 2;
+        }).length;
+    }));
+    const scoreFor = second => (2 * second - total) / Math.sqrt(total);
+    const random = seededRandom(3);
+    const limit = chanceThreshold(() => [scoreFor(secondHalfLeads(hours => random() * hours))]);
+    const second = secondHalfLeads(() => 0);
+    const score = scoreFor(second);
+    if (Math.abs(score) <= limit) return {};
+
+    const halfHours = sumOf(shifts.map(s => s.hours)) / 2;
+    const fading = score < 0;
+    const insight = {
+        score: Math.abs(score),
+        text: withCertainty(shifts.length,
+            `You ${fading ? 'slow down' : 'pick up'} as your shifts go on: ` +
+            `${perHour((total - second) / halfHours)} in the first half, ` +
+            `${perHour(second / halfHours)} in the second, across ${plural(shifts.length, 'shift')}.`),
+        advice: fading
+            ? 'Try a short break halfway through your shift, and see if the second half picks up.'
+            : 'Your first half is slower, so see if getting set up before you start the shift helps.'
+    };
+    return fading ? { opportunity: insight } : { strength: insight };
+}
+
 function trendInsight(shifts, now) {
     const age = shift => (now - shift.start) / DAY_MS;
     const days = INSIGHT_RULES.trendDays;
@@ -285,9 +325,8 @@ function goalInsight(shifts, now, goal) {
     return { opportunity: insight };
 }
 
-// Returns the text for each card. Needs each shift's start_time, duration and lead_times.
-function buildInsights(rawShifts, now, goal) {
-    const shifts = rawShifts.filter(s => s.duration > 0).map(s => {
+function prepareShifts(rawShifts) {
+    return rawShifts.filter(s => s.duration > 0).map(s => {
         const start = new Date(s.start_time);
         const hours = s.duration / 3600;
         return {
@@ -297,6 +336,11 @@ function buildInsights(rawShifts, now, goal) {
                 Math.min(Math.max((new Date(time) - start) / HOUR_MS, 0), hours))
         };
     });
+}
+
+// Returns the text for each card. Needs each shift's start_time, duration and lead_times.
+function buildInsights(rawShifts, now, goal) {
+    const shifts = prepareShifts(rawShifts);
 
     if (shifts.length < INSIGHT_RULES.minShifts) {
         return {
@@ -309,7 +353,7 @@ function buildInsights(rawShifts, now, goal) {
     const weekday = weekdayInsights(shifts);
     const hour = hourInsights(shifts);
     const trend = trendInsight(shifts, now);
-    const found = [weekday, hour, trend, goalInsight(shifts, now, goal)];
+    const found = [weekday, hour, fadeInsight(shifts), trend, goalInsight(shifts, now, goal)];
 
     const strongest = kind => found.map(f => f[kind]).filter(Boolean)
         .sort((a, b) => b.score - a.score).slice(0, INSIGHT_RULES.maxPerCard);
@@ -355,4 +399,70 @@ function showInsights(shifts, goal) {
     fill('strength-insights', insights.strengths);
     fill('opportunity-insights', insights.opportunities);
     fill('recommendations', insights.recommendations);
+}
+
+function durationLabel(minutes) {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return [hours && `${hours} hr`, rest && `${rest} min`].filter(Boolean).join(' ');
+}
+
+function clockLabel(date) {
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+    return hourLabel(date.getHours()).replace(/([ap]m)/, `:${minutes}$1`);
+}
+
+// Predicts when today's goal will be reached. Returns null when there is nothing to say.
+// today has: active (whether a shift is running), leads (whole day), and shiftLeads and
+// shiftSeconds (the active shift).
+function buildTodayInsight(today, rawShifts, now, goal) {
+    if (!today.active) return null;
+    const soFar = `${plural(today.leads, 'lead')} so far today.`;
+    if (today.leads >= goal) return `You've reached your goal of ${goal}, with ${soFar}`;
+
+    const shifts = prepareShifts(rawShifts);
+    const hours = today.shiftSeconds / 3600;
+    let pace;
+    let basis;
+    if (shifts.length >= INSIGHT_RULES.minShifts) {
+        // A few early leads say little, so lean on the usual pace until today has more hours
+        const weight = INSIGHT_RULES.usualPaceHours;
+        pace = (today.shiftLeads + rateOf(shifts) * weight) / (hours + weight);
+        basis = 'Going by this shift and your usual pace';
+    } else {
+        if (hours * 60 < INSIGHT_RULES.minPaceMinutes || today.shiftLeads < INSIGHT_RULES.minPaceLeads) {
+            return `${soFar} Too early to say when you'll reach ${goal}.`;
+        }
+        pace = today.shiftLeads / hours;
+        basis = 'Going by this shift';
+    }
+
+    const hoursLeft = pace > 0 ? (goal - today.leads) / pace : Infinity;
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    if (now.getTime() + hoursLeft * HOUR_MS >= midnight.getTime()) {
+        return `${soFar} ${basis} (${perHour(pace)}), you're unlikely to reach ${goal} today.`;
+    }
+
+    const roundUp = (value, step) => Math.ceil(value / step) * step;
+    const minutesLeft = roundUp(hoursLeft * 60, 5);
+    const finish = new Date(roundUp(now.getTime() + hoursLeft * HOUR_MS, 5 * 60000));
+    let text = `${soFar} ${basis} (${perHour(pace)}), you'd reach ${goal} in about ` +
+        `${durationLabel(minutesLeft)}, around ${clockLabel(finish)}.`;
+
+    if (shifts.length >= INSIGHT_RULES.minShifts) {
+        const lengths = shifts.map(s => s.hours).sort((a, b) => a - b);
+        const usualLength = lengths[Math.floor(lengths.length / 2)];
+        const over = Math.round((hours + hoursLeft - usualLength) * 12) * 5;
+        if (hours < usualLength && over >= 15) {
+            text += ` That's about ${durationLabel(over)} longer than your usual shift.`;
+        }
+    }
+    return text;
+}
+
+function showTodayInsight(today, shifts, goal) {
+    const element = document.getElementById('today-insight');
+    const text = buildTodayInsight(today, shifts, new Date(), goal);
+    element.hidden = !text;
+    element.textContent = text || '';
 }

@@ -2,16 +2,13 @@
 
 The test suite and bug fixes are merged into `main`, and the local `sales_env` is on Python 3.11.
 
-## Work on the smart insights
+## Smart insights
 
-The code is `static/js/insights.js`, and its tests are in `tests/e2e/test_insights.py`. Weekday, hour, trend and goal insights are done. A pattern is only named if chance would rarely produce it, and findings from fewer than five shifts say "Early sign".
+The code is `static/js/insights.js`, and its tests are in `tests/e2e/test_insights.py`. It covers weekdays, hours, fading within a shift, the two-week trend, the daily goal, and when the active shift is likely to reach it.
 
-Still to do:
-
-- **Fading:** whether leads slow down between the start and end of a shift.
-- **Today's pace:** when the active shift is likely to reach the daily goal.
-
-Keep the seed data random. Don't shape it to suit the insights.
+- A pattern is only named if chance would rarely produce it. On random data, about 18% of datasets still show one. `chanceLimit` in `INSIGHT_RULES` makes it bolder or more careful.
+- Findings from fewer than five shifts say "Early sign".
+- Keep the seed data random. Don't shape it to suit the insights.
 
 ## Setting up
 

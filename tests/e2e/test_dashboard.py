@@ -228,3 +228,15 @@ def test_streak_grows_when_first_lead_of_day_is_logged(page, app_url, make_shift
     page.locator("#log-lead-btn").click()
 
     expect_streaks(page, 2, 2)
+
+
+@pytest.mark.browser_context_args(
+    viewport={"width": 393, "height": 659}, is_mobile=True, has_touch=True
+)
+def test_page_fits_a_phone_screen(page, app_url, make_shift):
+    make_shift(hours=2, lead_minutes=[10, 20, 30, 40])
+
+    page.goto(app_url)
+    expect(page.locator("#calendar-heatmap .main-svg").first).to_be_attached()
+
+    assert page.evaluate("document.documentElement.scrollWidth") == 393
