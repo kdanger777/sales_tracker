@@ -65,5 +65,9 @@ def test_stats_list_each_shift(client, make_shift):
             "end_time": "2026-01-15T11:00:00+00:00",
             "duration": 7200,
             "lead_count": 2,
+            "lead_times": [
+                "2026-01-15T09:10:00+00:00",
+                "2026-01-15T09:20:00+00:00",
+            ],
         }
     ]

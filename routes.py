@@ -103,13 +103,14 @@ def init_routes(app):
         # Format shift data for charts
         shift_data = []
         for shift in shifts:
-            lead_count = shift.leads.count()
+            shift_leads = shift.leads.all()
             shift_data.append({
                 'id': shift.id,
                 'start_time': utc_iso(shift.start_time),
                 'end_time': utc_iso(shift.end_time) if shift.end_time else None,
                 'duration': shift.duration(),
-                'lead_count': lead_count
+                'lead_count': len(shift_leads),
+                'lead_times': [utc_iso(lead.timestamp) for lead in shift_leads]
             })
         
         return jsonify({
