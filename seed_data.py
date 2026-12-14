@@ -23,7 +23,10 @@ def seed_data(app=None):
                          "It only runs on your own computer, with LOCAL_DEV=1 in .env.")
     
     with app.app_context():
-        # Clear existing data from the tables
+        # Clear existing data from the tables. Locations go too: SQLite reuses ids, so
+        # leftover ones would attach themselves to the new shifts and leads.
+        db.session.execute(text("DELETE FROM lead_location"))
+        db.session.execute(text("DELETE FROM shift_location"))
         db.session.execute(text("DELETE FROM lead"))
         db.session.execute(text("DELETE FROM shift"))
         db.session.commit()

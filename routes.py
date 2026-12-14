@@ -2,7 +2,7 @@ import math
 from flask import render_template, request, jsonify
 from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
-from models import db, Shift, Lead, LeadLocation, ensure_timezone_aware
+from models import db, Shift, Lead, LeadLocation, ShiftLocation, ensure_timezone_aware
 
 def utc_iso(dt):
     """Format a stored UTC datetime with its offset, so browsers read it as UTC."""
@@ -14,6 +14,36 @@ def finite_number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value) if math.isfinite(value) else None
+
+
+def json_object():
+    """The request's JSON body, or an empty dict if it isn't an object."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def parse_location(data):
+    """Check a reading sent by the phone. Returns (column values, None) or (None, error message)."""
+    latitude = finite_number(data.get('latitude'))
+    longitude = finite_number(data.get('longitude'))
+    accuracy = finite_number(data.get('accuracy'))
+    captured_ms = finite_number(data.get('captured_at'))  # Milliseconds since 1970, from the phone
+    if latitude is None or not -90 <= latitude <= 90:
+        return None, 'Invalid latitude'
+    if longitude is None or not -180 <= longitude <= 180:
+        return None, 'Invalid longitude'
+    if accuracy is None or accuracy < 0:
+        return None, 'Invalid accuracy'
+    try:
+        captured_at = datetime.fromtimestamp(captured_ms / 1000, timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None, 'Invalid captured_at'
+    return {
+        'latitude': latitude,
+        'longitude': longitude,
+        'accuracy_m': accuracy,
+        'captured_at': captured_at.replace(tzinfo=None),
+    }, None
 
 
 def init_routes(app):
@@ -60,6 +90,28 @@ def init_routes(app):
             'duration': shift.duration()
         })
 
+    @app.route('/api/shift/<int:shift_id>/location', methods=['POST'])
+    def add_shift_location(shift_id):
+        """Attach where the shift started or ended. Sent after the shift itself is saved."""
+        if not db.session.get(Shift, shift_id):
+            return jsonify({'error': 'Unknown shift'}), 404
+
+        data = json_object()
+        kind = data.get('kind')
+        if kind not in ShiftLocation.KINDS:
+            return jsonify({'error': 'Invalid kind'}), 400
+        location, error = parse_location(data)
+        if error:
+            return jsonify({'error': error}), 400
+
+        db.session.add(ShiftLocation(shift_id=shift_id, kind=kind, **location))
+        try:
+            db.session.commit()
+        except IntegrityError:  # Unique shift_id and kind: this point is already recorded
+            db.session.rollback()
+            return jsonify({'error': f'Shift already has a location for its {kind}'}), 409
+        return jsonify({'shift_id': shift_id, 'kind': kind}), 201
+
     @app.route('/api/lead/add', methods=['POST'])
     def add_lead():
         shift_id = request.json.get('shift_id')
@@ -84,27 +136,11 @@ def init_routes(app):
         if not db.session.get(Lead, lead_id):
             return jsonify({'error': 'Unknown lead'}), 404
 
-        data = request.get_json(silent=True)
-        data = data if isinstance(data, dict) else {}
-        latitude = finite_number(data.get('latitude'))
-        longitude = finite_number(data.get('longitude'))
-        accuracy = finite_number(data.get('accuracy'))
-        captured_ms = finite_number(data.get('captured_at'))  # Milliseconds since 1970, from the phone
-        if latitude is None or not -90 <= latitude <= 90:
-            return jsonify({'error': 'Invalid latitude'}), 400
-        if longitude is None or not -180 <= longitude <= 180:
-            return jsonify({'error': 'Invalid longitude'}), 400
-        if accuracy is None or accuracy < 0:
-            return jsonify({'error': 'Invalid accuracy'}), 400
-        try:
-            captured_at = datetime.fromtimestamp(captured_ms / 1000, timezone.utc)
-        except (TypeError, ValueError, OverflowError, OSError):
-            return jsonify({'error': 'Invalid captured_at'}), 400
+        location, error = parse_location(json_object())
+        if error:
+            return jsonify({'error': error}), 400
 
-        db.session.add(LeadLocation(
-            lead_id=lead_id, latitude=latitude, longitude=longitude,
-            accuracy_m=accuracy, captured_at=captured_at.replace(tzinfo=None),
-        ))
+        db.session.add(LeadLocation(lead_id=lead_id, **location))
         try:
             db.session.commit()
         except IntegrityError:  # Unique lead_id: this lead already has a location

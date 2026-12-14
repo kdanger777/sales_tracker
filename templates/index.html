@@ -97,6 +97,7 @@
                             <button id="start-shift-btn" class="btn btn-success">Start Shift</button>
                             <button id="end-shift-btn" class="btn btn-danger" style="display: none;">End Shift</button>
                         </div>
+                        <p id="shift-note" class="text-center mt-2 mb-0" role="status"></p>
                     </div>
                 </div>
             </div>
@@ -328,6 +329,7 @@
         const startShiftBtn = document.getElementById('start-shift-btn');
         const endShiftBtn = document.getElementById('end-shift-btn');
         const logLeadBtn = document.getElementById('log-lead-btn');
+        const shiftNote = document.getElementById('shift-note');
         
         // Add near the top of the script section
         function debugState() {
@@ -374,6 +376,7 @@
         // API functions
         // Modify startShift function to include debugging
         async function startShift() {
+            const tappedAt = Date.now();
             try {
                 console.log("Starting shift...");
                 const response = await apiFetch('/api/shift/start', {
@@ -388,6 +391,7 @@
                 console.log("Set activeShiftId to:", activeShiftId);
                 
                 // Update UI
+                shiftNote.textContent = '';
                 startShiftBtn.style.display = 'none';
                 endShiftBtn.style.display = 'block';
                 logLeadBtn.disabled = false;
@@ -395,7 +399,7 @@
                 // Start timer
                 startTimer();
                 debugState();
-                askForLocation();
+                attachShiftStart(activeShiftId, tappedAt); // Not awaited: the shift has already started
                 
                 // Begin the periodic updates that keep today's figures current
                 updateActiveShiftDisplay();
@@ -406,7 +410,13 @@
             }
         }
         
+        // Start Shift appears where End Shift was, so it stays off briefly. Otherwise the
+        // second tap of a double-tap would start a new shift.
+        const START_SHIFT_COOLDOWN_MS = 1000;
+
         async function endShift() {
+            const tappedAt = Date.now();
+            endShiftBtn.disabled = true;
             try {
                 if (!activeShiftId) {
                     alert('No active shift to end');
@@ -427,17 +437,22 @@
                     // Here's the fix - use the actual leads array length
                     const leadsCounted = leads.length;
                     
+                    attachShiftEnd(activeShiftId, tappedAt); // Not awaited: the shift is already saved
+
                     // Stop timer and update UI
                     stopTimer();
                     activeShiftId = null;
                     
                     // Update UI elements
+                    startShiftBtn.disabled = true;
+                    setTimeout(() => { startShiftBtn.disabled = false; }, START_SHIFT_COOLDOWN_MS);
                     startShiftBtn.style.display = 'block';
                     endShiftBtn.style.display = 'none';
+                    endShiftBtn.disabled = false; // Ready for the next shift, even if the stats below load slowly
                     logLeadBtn.disabled = true;
                     
-                    // Show message with correct lead count
-                    alert(`Shift ended successfully! You logged ${leadsCounted} leads during this shift.`);
+                    // On the page, not an alert: an alert pauses the page, which can lose the end location
+                    shiftNote.textContent = `Shift ended. You logged ${leadsCounted} ${leadsCounted === 1 ? 'lead' : 'leads'}.`;
                     
                     // Reset leads array after displaying count
                     leads = [];
@@ -460,12 +475,14 @@
             } catch (error) {
                 console.error('Error ending shift:', error);
                 alert('Failed to end shift');
+            } finally {
+                endShiftBtn.disabled = false;
             }
         }
         
-        // Where each lead happened, for showing a shift's path later. The reading is taken
-        // after the lead is saved, so tapping stays instant. A stale reading would put the
-        // lead at the previous door, and iOS Safari hands back cached readings even when
+        // Where each shift started and ended and each lead happened, for showing the shift's
+        // path later. The reading is taken after the shift or lead is saved, so tapping stays
+        // instant. A stale reading would put a lead at the previous door, and iOS Safari hands back cached readings even when
         // asked not to, so each reading's own time is checked here.
         const MAX_READING_AGE_MS = 10000; // Before the tap
         const LOCATION_TIMEOUT_MS = 15000;
@@ -507,14 +524,48 @@
             locationNote.hidden = false;
         }
 
-        // Asks for permission when the shift starts, so the prompt doesn't interrupt a lead
-        async function askForLocation() {
+        // A failed save is only logged: the shift or lead itself is already stored
+        async function sendLocation(url, position, extra = {}) {
             try {
-                await getFreshPosition(Date.now());
-                locationNote.hidden = true;
+                const response = await apiFetch(url, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        ...extra,
+                        latitude: position.coords.latitude,
+                        longitude: position.coords.longitude,
+                        accuracy: position.coords.accuracy,
+                        captured_at: position.timestamp
+                    })
+                });
+                if (!response.ok) console.warn('Location not saved:', response.status);
+            } catch (error) {
+                console.warn('Location not saved:', error);
+            }
+        }
+
+        // Also brings up the permission prompt, so it doesn't interrupt the first lead
+        async function attachShiftStart(shiftId, tappedAt) {
+            let position;
+            try {
+                position = await getFreshPosition(tappedAt);
             } catch (error) {
                 if (error.code === PERMISSION_DENIED) showLocationProblem(error);
+                return;
             }
+            locationNote.hidden = true;
+            await sendLocation(`/api/shift/${shiftId}/location`, position, {kind: 'start'});
+        }
+
+        async function attachShiftEnd(shiftId, tappedAt) {
+            let position;
+            try {
+                position = await getFreshPosition(tappedAt);
+            } catch (error) {
+                console.warn('No location for the end of the shift:', error.code);
+                return;
+            }
+            await sendLocation(`/api/shift/${shiftId}/location`, position, {kind: 'end'});
         }
 
         async function attachLocation(leadId, tappedAt) {
@@ -526,21 +577,7 @@
                 return;
             }
             locationNote.hidden = true;
-            try {
-                const response = await apiFetch(`/api/lead/${leadId}/location`, {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        latitude: position.coords.latitude,
-                        longitude: position.coords.longitude,
-                        accuracy: position.coords.accuracy,
-                        captured_at: position.timestamp
-                    })
-                });
-                if (!response.ok) console.warn('Location not saved:', response.status);
-            } catch (error) {
-                console.warn('Location not saved:', error);
-            }
+            await sendLocation(`/api/lead/${leadId}/location`, position);
         }
 
         // Ignores repeat clicks so a double-click logs one lead. The cooldown matters

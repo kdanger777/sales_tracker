@@ -97,9 +97,50 @@ def test_ending_a_shift_reports_leads_and_resets(app, page, app_url, dialogs):
     expect(page.locator("#lead-count")).to_have_text("0")
     expect(page.locator("#timer")).to_have_text("00:00:00")
     expect(page.locator("#total-leads")).to_have_text("1")
-    assert dialogs == ["Shift ended successfully! You logged 1 leads during this shift."]
+    expect(page.locator("#shift-note")).to_have_text("Shift ended. You logged 1 lead.")
+    assert dialogs == []
     with app.app_context():
         assert Shift.query.filter_by(end_time=None).count() == 0
+
+
+def test_starting_again_clears_the_ended_message(page, app_url):
+    start_shift(page, app_url)
+    page.locator("#end-shift-btn").click()
+    expect(page.locator("#shift-note")).to_have_text("Shift ended. You logged 0 leads.")
+
+    page.locator("#start-shift-btn").click()
+
+    expect(page.locator("#end-shift-btn")).to_be_enabled()
+    expect(page.locator("#shift-note")).to_be_empty()
+
+
+@pytest.mark.parametrize("gap_ms", [0, 50, 160, 400])
+def test_double_tap_on_end_does_not_start_a_new_shift(app, page, app_url, dialogs, gap_ms):
+    start_shift(page, app_url)
+    box = page.locator("#end-shift-btn").bounding_box()
+    spot = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+    page.mouse.click(*spot)
+    page.wait_for_timeout(gap_ms)
+    page.mouse.click(*spot)  # By now Start Shift may be under the finger
+
+    expect(page.locator("#start-shift-btn")).to_be_enabled()
+    with app.app_context():
+        assert Shift.query.count() == 1
+        assert Shift.query.one().end_time is not None
+    assert dialogs == []
+
+
+def test_next_shift_can_be_ended_while_stats_are_still_loading(page, app_url):
+    start_shift(page, app_url)
+    page.wait_for_load_state("networkidle")
+    page.route("**/api/stats", lambda route: None)  # Never answered, as on a weak signal
+
+    page.locator("#end-shift-btn").click()
+    page.locator("#start-shift-btn").click()
+
+    expect(page.locator("#end-shift-btn")).to_be_visible()
+    expect(page.locator("#end-shift-btn")).to_be_enabled()
 
 
 def test_reloading_restores_active_shift(page, app_url):
@@ -126,7 +167,8 @@ def test_ending_a_restored_shift_works(app, page, app_url, dialogs):
     page.locator("#end-shift-btn").click()
 
     expect(page.locator("#start-shift-btn")).to_be_visible()
-    assert dialogs == ["Shift ended successfully! You logged 1 leads during this shift."]
+    expect(page.locator("#shift-note")).to_have_text("Shift ended. You logged 1 lead.")
+    assert dialogs == []
 
 
 def test_daily_progress_counts_leads_after_reload(page, app_url):

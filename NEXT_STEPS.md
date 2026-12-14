@@ -8,7 +8,7 @@ The goal is to use the app on a real phone while out selling. The login and safe
 2. **Put it online** with `docker compose`, then `tailscale serve` for HTTPS.
 3. **Set up backups** of the live database, and test restoring one.
 4. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later, along with its location.
-5. **Show each shift's path** on a map. See [Shift path map: plan](#shift-path-map-plan).
+5. **Show each shift's path** on a map. Recording where shifts start and end is done; the path endpoint is next. See [Shift path map: plan](#shift-path-map-plan).
 
 ## Self-hosting
 
@@ -78,9 +78,9 @@ Agreed on 2026-12-11. Show one finished shift at a time on a map: where it start
 
 ### Steps
 
-1. **Record a location when a shift starts and when it ends.** This comes first, so real shifts start collecting these points as soon as possible.
+1. **Done: record a location when a shift starts and when it ends.** This came first, so real shifts start collecting these points as soon as possible.
    - New table `shift_location`: `shift_id`, `kind` (`start` or `end`), latitude, longitude, accuracy in metres, and when the reading was taken. It allows one row per shift for each kind. It's a new table for the same reason as `lead_location`: `create_all()` can add tables to an existing database but not columns.
-   - New endpoint `POST /api/shift/<id>/location` with `kind` in the body. It checks values the same way as the lead endpoint; move those checks into one shared function. It also refuses a second `start` or `end` for the same shift.
+   - New endpoint `POST /api/shift/<id>/location` with `kind` in the body. It checks values the same way as the lead endpoint, through the shared `parse_location`. It also refuses a second `start` or `end` for the same shift.
    - **Start:** the page already takes a reading when a shift starts, to trigger the permission prompt. Send that reading as the start point, under the same rule: taken at most 10 seconds before the Start tap.
    - **End:** note the time of the End tap. After the shift is saved as ended, take a fresh reading and send it. It's allowed to arrive after the shift has ended, like a lead's location.
    - **When it fails:** the shift is never held up. If the phone is locked straight after ending, the end point may be lost, and the map just stops at the last lead. A shift restored after reloading the page doesn't take a new start point.

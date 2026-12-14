@@ -39,6 +39,23 @@ class LeadLocation(db.Model):
     accuracy_m = db.Column(db.Float, nullable=False)  # Radius in metres; large means vague
     captured_at = db.Column(db.DateTime, nullable=False)  # When the phone took the reading, UTC
 
+
+class ShiftLocation(db.Model):
+    """Where the phone was when a shift started or ended. A separate table for the same
+    reason as LeadLocation."""
+    __tablename__ = 'shift_location'
+    __table_args__ = (db.UniqueConstraint('shift_id', 'kind'),)
+    KINDS = ('start', 'end')
+
+    id = db.Column(db.Integer, primary_key=True)
+    shift_id = db.Column(db.Integer, db.ForeignKey('shift.id'), nullable=False)
+    kind = db.Column(db.String(5), nullable=False)  # One of KINDS
+    latitude = db.Column(db.Float, nullable=False)
+    longitude = db.Column(db.Float, nullable=False)
+    accuracy_m = db.Column(db.Float, nullable=False)  # Radius in metres; large means vague
+    captured_at = db.Column(db.DateTime, nullable=False)  # When the phone took the reading, UTC
+
+
 def ensure_timezone_aware(dt):
     """Make sure a datetime has timezone info, adding UTC if missing."""
     if dt is None:
