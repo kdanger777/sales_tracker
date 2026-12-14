@@ -61,9 +61,29 @@ Today a lead that can't reach the server shows an error and is lost unless it's 
 - The second backup copy goes on the Mac.
 - Starting and ending a shift work without signal, after an "are you sure" message.
 
-### Still to decide
+### On hold: should the app open with no signal?
 
-**Should the app open with no signal at all?** Until it does, a shift can only be started without signal if the app is already open on the phone. Making it open means storing the whole page on the phone. Suggestion: build step 3 first, then add this if it turns out to matter on real routes.
+Once open, the app stays open when the signal drops. But it can't be opened or reloaded without signal, and an iPhone may drop it from memory after a while in the background and reload it on return. Making it open means storing the whole page on the phone. These tests decide whether that's worth building.
+
+**Measured on 2026-12-14**, in Chrome on the Mac with a slowed connection. This is the time until the buttons work:
+
+| Connection | First visit | Later visits |
+| --- | --- | --- |
+| Normal | 3.5 s | 0.9 s |
+| Weak (400 kbps, 0.4 s delay) | 25 s | 1.8 s |
+| Very weak (100 kbps, 1 s delay) | 96 s | 6.5 s |
+| None | Doesn't open | Doesn't open |
+
+**Phone tests.** Run these once the app is on the server, with it opened from the home screen. Start a test shift first. For tests 1 to 3, turn on airplane mode, with Wi-Fi off too, before coming back to the app. It passes if the shift is still on screen.
+
+| Test | What to do | Result |
+| --- | --- | --- |
+| 1. Short lock | Lock the phone for 5 minutes | |
+| 2. Long lock | Lock the phone for 30 minutes | |
+| 3. Other apps | Use the camera, maps and messages for 10 minutes | |
+| 4. Real shifts | Over three shifts, count the times the app wouldn't open when it was needed | |
+
+**Build it if** test 1, 2 or 3 fails, or test 4 counts even one. **Otherwise drop it.** Tests 1 to 3 don't need step 3, so run them first: if one fails, plan this together with step 3.
 
 ### Smaller fixes
 
