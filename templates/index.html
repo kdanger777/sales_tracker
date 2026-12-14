@@ -691,7 +691,7 @@
                 completedTodayLeads = todayShifts.reduce((sum, s) => sum + s.lead_count, 0);
                 completedTodaySeconds = todayShifts.reduce((sum, s) => sum + (s.duration || 0), 0);
                 avgLeadsPerShift = data.avg_leads_per_shift;
-                showShiftCards(data.shifts);
+                showShiftCards(data.shifts, dailyGoal);
 
                 // When no active shift, show today's average pace instead of N/A
                 if (!activeShiftId && completedTodayLeads > 0 && completedTodaySeconds > 0) {

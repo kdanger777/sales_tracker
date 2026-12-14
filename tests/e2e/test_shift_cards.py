@@ -232,6 +232,58 @@ def test_everything_fits_on_a_small_phone(page, open_cards, make_shift):
         ), side
 
 
+def gold_cards(page):
+    return page.locator(".shift-card.gold .shift-card-front .shift-card-heading span").all_text_contents()
+
+
+@pytest.mark.parametrize(
+    "lead_counts, gold",
+    [
+        ([3, 7, 5], ["No. 2"]),
+        ([7, 3, 7], ["No. 3", "No. 1"]),  # Ties are all gold
+        ([7, 3, 8], ["No. 3"]),
+        ([7], []),  # Nothing to beat yet
+        ([0, 0], []),
+    ],
+)
+def test_gold_goes_to_the_most_leads(page, open_cards, make_shift, lead_counts, gold):
+    for day, count in enumerate(lead_counts):
+        make_shift(start=BASE_TIME + timedelta(days=day), hours=2, lead_minutes=range(count))
+
+    open_cards()
+
+    assert gold_cards(page) == gold
+    assert page.locator(".shift-card-badge.best").all_text_contents() == ["★ Best shift"] * len(gold)
+
+
+def test_goal_badge_needs_fifteen_leads(open_cards, make_shift):
+    for day, count in enumerate([14, 15, 16]):
+        make_shift(start=BASE_TIME + timedelta(days=day), hours=2, lead_minutes=range(count))
+
+    cards = open_cards()  # Newest first
+
+    assert [cards.nth(i).locator(".shift-card-badge.goal").count() for i in range(3)] == [1, 1, 0]
+    assert cards.first.locator(".shift-card-badge").all_text_contents() == ["★ Best shift", "Goal reached"]
+
+
+def test_beating_the_record_moves_the_gold(page, app_url, make_shift):
+    make_shift(hours=1)
+    make_shift(start=BASE_TIME + timedelta(days=1), hours=1, lead_minutes=[5])
+    page.goto(app_url)
+    expect(page.locator(".shift-card.gold")).to_have_count(1)
+    assert gold_cards(page) == ["No. 2"]
+    page.locator("#start-shift-btn").click()
+    for count in ("1", "2"):
+        page.locator("#log-lead-btn").click()
+        expect(page.locator("#lead-count")).to_have_text(count)
+        page.wait_for_timeout(600)  # Past the double-click cooldown
+
+    page.locator("#end-shift-btn").click()
+
+    expect(page.locator(".shift-card")).to_have_count(3)
+    assert gold_cards(page) == ["No. 3"]
+
+
 def test_ending_a_shift_adds_its_card(page, app_url, make_shift):
     make_shift(hours=1, lead_minutes=[5, 10])
     page.goto(app_url)

@@ -51,10 +51,13 @@ function versusAverage(leads, average) {
 
 // Works out what each card says, newest shift first. A stat that a shift is too short or
 // has too few leads for is left out, rather than shown as zero.
-function buildShiftCards(rawShifts, now) {
+function buildShiftCards(rawShifts, now, goal) {
     const oldestFirst = [...rawShifts].sort((a, b) =>
         new Date(a.start_time) - new Date(b.start_time) || a.id - b.id);
     const average = oldestFirst.reduce((sum, s) => sum + s.lead_count, 0) / oldestFirst.length;
+    // Gold cards have the most leads so far, including any ties. A first shift has nothing to beat.
+    const mostLeads = Math.max(...oldestFirst.map(s => s.lead_count));
+    const hasBest = oldestFirst.length > 1 && mostLeads > 0;
 
     return oldestFirst.map((shift, index) => {
         const start = new Date(shift.start_time).getTime();
@@ -89,6 +92,8 @@ function buildShiftCards(rawShifts, now) {
             pace: shift.duration >= MIN_RATE_SECONDS
                 ? `${length} · ${perHour(leads / (shift.duration / 3600))}`
                 : length,
+            isBest: hasBest && leads === mostLeads,
+            reachedGoal: leads >= goal,
             hasLocations: shift.has_locations,
             mapVersion: shift.map_version,
             mapNote: shift.has_locations && shift.leads_without_location > 0
@@ -187,6 +192,10 @@ function shiftCardElement(card) {
             cardElement('span', '', card.mapNote), card.hasLocations ? mapCredit() : ''),
         cardElement('div', 'shift-card-leads', card.leads),
         cardElement('div', 'shift-card-pace', card.pace));
+    const badges = [];
+    if (card.isBest) badges.push(cardElement('span', 'shift-card-badge best', '★ Best shift'));
+    if (card.reachedGoal) badges.push(cardElement('span', 'shift-card-badge goal', 'Goal reached'));
+    if (badges.length > 0) front.append(cardElement('div', 'shift-card-badges', ...badges));
 
     const back = cardElement('div', 'shift-card-side shift-card-back',
         heading(),
@@ -201,7 +210,8 @@ function shiftCardElement(card) {
     flip.type = 'button';
     flip.setAttribute('aria-label', `Flip the card for ${card.date}, ${card.number}`);
 
-    const slot = cardElement('div', 'shift-card', cardElement('div', 'shift-card-turner', front, back), flip);
+    const slot = cardElement('div', card.isBest ? 'shift-card gold' : 'shift-card',
+        cardElement('div', 'shift-card-turner', front, back), flip);
     slot.dataset.shiftId = card.id;
     slot.addEventListener('click', () => slot.classList.toggle('flipped'));
     if (card.hasLocations && !card.mapVersion) mapObserver.observe(slot);
@@ -224,7 +234,7 @@ function moveDeck(direction) {
 
 let shownShifts = null;
 
-function showShiftCards(shifts) {
+function showShiftCards(shifts, goal) {
     // Stats also reload when nothing has finished. Redrawing then would lose the user's place.
     // A map made since then is already on its card.
     const key = JSON.stringify(shifts, (name, value) => (name === 'map_version' ? undefined : value));
@@ -233,7 +243,7 @@ function showShiftCards(shifts) {
 
     const deck = document.getElementById('shift-deck');
     mapObserver.disconnect();
-    deck.replaceChildren(...buildShiftCards(shifts, new Date()).map(shiftCardElement));
+    deck.replaceChildren(...buildShiftCards(shifts, new Date(), goal).map(shiftCardElement));
     deck.hidden = shifts.length === 0;
     document.getElementById('no-shifts-note').hidden = shifts.length > 0;
     deck.scrollTo({ left: 0, behavior: 'instant' });

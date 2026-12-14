@@ -121,6 +121,47 @@
 .shift-card-pace {
     text-align: center;
 }
+.shift-card-badges {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 12px;
+}
+.shift-card-badge {
+    padding: 3px 12px;
+    border: 1px solid;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: bold;
+}
+.shift-card-badge.goal {
+    border-color: #198754;
+    background: #d1e7dd;
+    color: #0a3622;
+}
+.shift-card-badge.best {
+    border-color: #b8860b;
+    background: #ffe69c;
+    color: #664d03;
+}
+.shift-card.gold .shift-card-side {
+    border-color: #d4a017;
+    background: linear-gradient(160deg, #fff3cd, #fff 45%, #ffe9a8);
+}
+.shift-card.gold .shift-card-bar {
+    background: #f0d27a;
+}
+.shift-card.gold .shift-card-bar.peak {
+    background: #b8860b;
+}
+/* Darker than the usual grey, to stay readable on gold */
+.shift-card.gold .text-muted,
+.shift-card.gold .shift-card-stats dt,
+.shift-card.gold .shift-card-map-notes,
+.shift-card.gold .shift-card-flip {
+    color: #5c5326 !important;
+}
 .shift-card-stats {
     margin: 0 0 8px;
     font-size: 0.9rem;

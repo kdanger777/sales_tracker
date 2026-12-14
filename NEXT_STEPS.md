@@ -8,7 +8,7 @@ The goal is to use the app on a real phone while out selling. The login and safe
 2. **Put it online** with `docker compose`, then `tailscale serve` for HTTPS.
 3. **Set up backups** of the live database, and test restoring one.
 4. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later, along with its location.
-5. **Show each shift's path** on a map. Recording where shifts start and end is done, and so are the [shift cards](#shift-cards) and their maps, including full screen. Only the gold card and goal badge are left. See [Shift path map: plan](#shift-path-map-plan).
+5. **Show each shift's path** on a map. Recording where shifts start and end is done, and so are the [shift cards](#shift-cards) and their maps, including full screen. All of it is built. See [Shift path map: plan](#shift-path-map-plan).
 
 ## Self-hosting
 
@@ -68,7 +68,7 @@ Each finished shift is a card in "Past Shifts" on the main screen, newest first.
 - Every stat comes from `/api/stats`. One that a shift can't support, such as the max gap with a single lead, is left out.
 - Each side is hidden with `visibility` halfway through the flip. `backface-visibility` alone showed the back mirrored on the front in Safari's engine.
 - Swiping, scrolling over the cards and flipping were checked on a real iPhone on 2026-12-14, and so were the maps and the loading screen.
-- **Still to do:** a gold card for the most leads in a shift and a "Goal reached" badge.
+- The shift with the most leads is gold. If several tie, they're all gold. It needs at least two shifts. Any shift with 15 or more leads, the `dailyGoal` in `index.html`, has a "Goal reached" badge.
 
 ## Shift path map: plan
 
