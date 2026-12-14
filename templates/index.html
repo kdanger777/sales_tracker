@@ -309,6 +309,14 @@
             <p class="text-muted mb-0">Your shift is saved. Keep your phone unlocked until the map is done.</p>
         </dialog>
 
+        <dialog id="full-map-screen" class="full-map-screen" aria-label="Map of the shift"
+                data-leaflet-css="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}"
+                data-leaflet-js="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}">
+            <button id="close-full-map-btn" type="button" class="full-map-close" aria-label="Close the map">✕</button>
+            <p id="full-map-message" class="full-map-message" role="status"></p>
+            <div id="full-map"></div>
+        </dialog>
+
         {% if login_enabled %}
         <form method="post" action="{{ url_for('logout') }}" class="text-center my-4">
             <button class="btn btn-link text-muted">Sign out</button>
@@ -319,6 +327,7 @@
     <script src="{{ url_for('static', filename='js/insights.js') }}"></script>
     <script src="{{ url_for('static', filename='js/shift-map.js') }}"></script>
     <script src="{{ url_for('static', filename='js/shift-cards.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/full-map.js') }}"></script>
     <script src="{{ url_for('static', filename='js/finish-shift.js') }}"></script>
     <script>
         // Goes to the sign-in page if this device is no longer signed in

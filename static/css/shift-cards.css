@@ -55,6 +55,7 @@
     margin-bottom: 8px;
 }
 .shift-card-map {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -69,6 +70,31 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+}
+/* The touch area is bigger than the white square that shows */
+.shift-card-expand {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+    border: 0;
+    background: none;
+}
+.shift-card-expand svg {
+    display: block;
+    width: 32px;
+    height: 32px;
+    padding: 7px;
+    border-radius: 6px;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+    fill: none;
+    stroke: #212529;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 .shift-card-map-notes {
     display: flex;
@@ -153,8 +179,10 @@
     color: #6c757d;
     font-size: 0.8rem;
 }
-/* The loading screen after a shift ends. Built by static/js/finish-shift.js. */
-.finishing-screen {
+/* The loading screen after a shift ends (static/js/finish-shift.js) and the full-screen map
+   (static/js/full-map.js) */
+.finishing-screen,
+.full-map-screen {
     width: 100vw;
     max-width: none;
     height: 100vh;
@@ -163,6 +191,55 @@
     border: 0;
     background: #fff;
     text-align: center;
+}
+.full-map-screen {
+    padding: 0;
+    overflow: hidden;
+}
+#full-map {
+    width: 100%;
+    height: 100%;
+}
+.full-map-message {
+    position: absolute;
+    top: 40%;
+    right: 24px;
+    left: 24px;
+}
+.full-map-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 1001; /* Above Leaflet's own controls */
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+    font-size: 1.25rem;
+}
+.full-map-point {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #0d6efd;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: bold;
+}
+.full-map-point.start {
+    background: #198754;
+}
+.full-map-point.end {
+    border-radius: 4px;
+    background: #212529;
+}
+.full-map-point.vague {
+    opacity: 0.45;
 }
 .finishing-screen[open] {
     display: flex;

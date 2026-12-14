@@ -29,7 +29,7 @@ def plan(page):
 def add_route(app, make_shift):
     """A finished shift with a location for its start, end and leads, except any left out."""
 
-    def _add_route(days_ago=0, leads=3, missing=()):
+    def _add_route(days_ago=0, leads=3, missing=(), vague=()):
         shift_id = make_shift(
             start=BASE_TIME - timedelta(days=days_ago), hours=1, lead_minutes=[5 * (i + 1) for i in range(leads)]
         )
@@ -40,7 +40,8 @@ def add_route(app, make_shift):
             db.session.add(ShiftLocation(shift_id=shift_id, kind="start", **reading(0)))
             for number, lead in enumerate(Lead.query.filter_by(shift_id=shift_id).order_by(Lead.timestamp), start=1):
                 if number not in missing:
-                    db.session.add(LeadLocation(lead_id=lead.id, **reading(number)))
+                    accuracy = {"accuracy_m": 500} if number in vague else {}
+                    db.session.add(LeadLocation(lead_id=lead.id, **{**reading(number), **accuracy}))
             db.session.add(ShiftLocation(shift_id=shift_id, kind="end", **reading(leads + 1)))
             db.session.commit()
         return shift_id

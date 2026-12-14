@@ -8,7 +8,7 @@ The goal is to use the app on a real phone while out selling. The login and safe
 2. **Put it online** with `docker compose`, then `tailscale serve` for HTTPS.
 3. **Set up backups** of the live database, and test restoring one.
 4. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later, along with its location.
-5. **Show each shift's path** on a map. Recording where shifts start and end is done, and so are the [shift cards](#shift-cards) and the maps on them; the full-screen map is next. See [Shift path map: plan](#shift-path-map-plan).
+5. **Show each shift's path** on a map. Recording where shifts start and end is done, and so are the [shift cards](#shift-cards) and their maps, including full screen. Only the gold card and goal badge are left. See [Shift path map: plan](#shift-path-map-plan).
 
 ## Self-hosting
 
@@ -68,7 +68,7 @@ Each finished shift is a card in "Past Shifts" on the main screen, newest first.
 - Every stat comes from `/api/stats`. One that a shift can't support, such as the max gap with a single lead, is left out.
 - Each side is hidden with `visibility` halfway through the flip. `backface-visibility` alone showed the back mirrored on the front in Safari's engine.
 - Swiping, scrolling over the cards and flipping were checked on a real iPhone on 2026-12-14, and so were the maps and the loading screen.
-- **Still to do:** the full-screen map (below), then a gold card for the most leads in a shift and a "Goal reached" badge.
+- **Still to do:** a gold card for the most leads in a shift and a "Goal reached" badge.
 
 ## Shift path map: plan
 
@@ -99,14 +99,14 @@ Agreed on 2026-12-11. Show one finished shift at a time on a map: where it start
    - a lead keeps its number even if an earlier one has no location;
    - leads without a location are counted, so the map can say "2 of 9 leads have no location";
    - a point whose accuracy is worse than 100 m is marked `vague`.
-3. **Leaflet** files go in `static/vendor/leaflet/`. They're loaded only when a map is opened full screen. Add the version and licence (BSD-2) to the folder.
-4. **Done, except full screen: map on each shift card.** `static/js/shift-map.js` draws it and `static/js/finish-shift.js` is the loading screen. See [Shift cards](#shift-cards).
+3. **Done: Leaflet** files go in `static/vendor/leaflet/`. They're loaded only when a map is opened full screen. Add the version and licence (BSD-2) to the folder.
+4. **Done: map on each shift card.** `static/js/shift-map.js` draws it, `static/js/finish-shift.js` is the loading screen and `static/js/full-map.js` is the full-screen map. See [Shift cards](#shift-cards).
    - **Drawing:** a green dot for the start, a plain dot for each lead, a dark square for the end, and a line joining them in time order. Put "© OpenStreetMap contributors" under the map.
    - **Vague points** appear faded, and the line skips them so one bad reading doesn't zigzag the path.
    - **Saved image:** the page draws the map once on a canvas, without Leaflet, and the server keeps the image in the `shift_map` table, at 100–200 KB each. The card loads fast, and a finger dragged across it swipes the cards.
    - **When a shift ends:** the shift is saved first. A loading screen then waits for the end point and any lead location still on its way, draws and saves the map, and opens the finished card. It asks the phone not to lock itself meanwhile.
    - **If that's interrupted,** the map is made the first time its card comes into view. Never make maps for cards nobody is looking at: OpenStreetMap forbids fetching tiles ahead of time.
-   - **Full screen (next):** tapping the map opens it in Leaflet, with dragging, zooming, numbered leads and accuracy circles. Leaflet loads only then.
+   - **Full screen:** the icon in the map's corner opens it in Leaflet, with dragging, zooming, numbered leads, accuracy circles, and the time when a point is tapped. Only the icon opens it; tapping the rest of the map flips the card. The ✕, Escape and the phone's back gesture close it. Leaflet loads only then.
    - **Empty state:** "No locations for this shift". If only some leads have none, a line under the map says how many.
 5. **Done: seed data:**
    - Give each fake shift a start point, a random walk of lead locations 20–150 m apart, and an end point.

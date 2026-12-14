@@ -1,7 +1,7 @@
 // Past shifts as cards: swipe between them, tap one to flip it over to its stats.
 //
 // The stats come from /api/stats. Each map is a saved image, made by shift-map.js the first time
-// it's needed. Uses plural() and perHour() from insights.js.
+// it's needed, and opens full screen with full-map.js. Uses plural() and perHour() from insights.js.
 
 const MIN_RATE_SECONDS = 300; // Below this, leads/hr is too noisy to show, as on the gauges
 const MAX_HOUR_BARS = 24;     // A shift left running for days would draw unreadable bars
@@ -121,12 +121,25 @@ function hourBars(card) {
     }));
 }
 
+// Only this icon opens the map. Tapping the rest of the map flips the card, like anywhere else on it.
+function expandButton(shiftId) {
+    const button = cardElement('button', 'shift-card-expand');
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Open the map full screen');
+    button.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2H14v4.5M14 2 9 7M6.5 14H2V9.5M2 14l5-5"/></svg>';
+    button.addEventListener('click', event => {
+        event.stopPropagation();
+        openFullMap(shiftId);
+    });
+    return button;
+}
+
 function showSavedMap(map, shiftId, version) {
     const image = document.createElement('img');
     image.loading = 'lazy';
     image.alt = `Map of the shift's path`;
     image.src = `/api/shift/${shiftId}/map?v=${version}`;
-    map.replaceChildren(image);
+    map.replaceChildren(image, expandButton(shiftId));
 }
 
 function mapCredit() {
