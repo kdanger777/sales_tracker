@@ -1,9 +1,11 @@
+import math
+import os
 import random
 from datetime import datetime, timedelta, timezone
 from dateutil import tz
 from faker import Faker
 from app import create_app
-from models import db, Shift, Lead
+from models import db, Shift, Lead, LeadLocation, ShiftLocation
 from sqlalchemy import text
 
 fake = Faker()
@@ -12,15 +14,68 @@ EASTERN = tz.gettz("America/New_York")
 
 HISTORY_DAYS = 42
 
+# Fake routes start near here: Times Square, a landmark rather than anyone's real area.
+# Set SEED_CENTER=lat,lon in .env to use streets you know.
+DEFAULT_CENTER = (40.7580, -73.9855)
+METRES_PER_DEGREE = 111320
+MISSING_CHANCE = 0.1  # Leads whose location never arrived
+VAGUE_CHANCE = 0.05
+
+
+def seed_center():
+    value = os.environ.get("SEED_CENTER")
+    if not value:
+        return DEFAULT_CENTER
+    try:
+        latitude, longitude = (float(part) for part in value.split(","))
+    except ValueError:
+        latitude = longitude = math.nan
+    if not (abs(latitude) <= 85 and abs(longitude) <= 180):  # Street maps stop at 85 degrees
+        raise SystemExit("Not seeding: SEED_CENTER must look like 40.7580,-73.9855 (latitude,longitude).")
+    return latitude, longitude
+
+
+def move(position, metres):
+    """The point this far away in a random direction."""
+    latitude, longitude = position
+    direction = random.uniform(0, 2 * math.pi)
+    return (
+        latitude + metres * math.cos(direction) / METRES_PER_DEGREE,
+        longitude + metres * math.sin(direction) / (METRES_PER_DEGREE * math.cos(math.radians(latitude))),
+    )
+
+
+def fake_reading(position, time):
+    """What a phone at this position might record: off by up to its accuracy, and occasionally vague."""
+    accuracy = random.uniform(200, 900) if random.random() < VAGUE_CHANCE else random.uniform(5, 40)
+    latitude, longitude = move(position, random.uniform(0, accuracy))
+    return {"latitude": latitude, "longitude": longitude, "accuracy_m": accuracy, "captured_at": time}
+
+
+def add_fake_route(shift, leads, center):
+    """Walk from a random spot near the center, 20 to 150 m to each lead in turn and then to the end."""
+    position = move(center, random.uniform(0, 1000))
+    db.session.add(ShiftLocation(shift_id=shift.id, kind="start", **fake_reading(position, shift.start_time)))
+    for lead in sorted(leads, key=lambda lead: lead.timestamp):
+        position = move(position, random.uniform(20, 150))
+        if random.random() >= MISSING_CHANCE:
+            db.session.add(LeadLocation(lead=lead, **fake_reading(position, lead.timestamp)))
+    if shift.end_time:
+        position = move(position, random.uniform(20, 150))
+        db.session.add(ShiftLocation(shift_id=shift.id, kind="end", **fake_reading(position, shift.end_time)))
+
+
 def seed_data(app=None):
     """Populate the database with fake shifts and leads for testing,
     with roughly 1 shift per day worked.
     Days worked, start times and lead counts are random, with no built-in pattern.
-    Each completed shift lasts approx. 3.5 to 4.2 hours, biased towards 4 hours."""
+    Each completed shift lasts approx. 3.5 to 4.2 hours, biased towards 4 hours.
+    Every shift gets a made-up route, with some leads missing their location."""
     app = app or create_app()
     if not (app.config.get("LOCAL_DEV") or app.config.get("TESTING")):
         raise SystemExit("Not seeding: this would delete every real shift and lead. "
                          "It only runs on your own computer, with LOCAL_DEV=1 in .env.")
+    center = seed_center()  # Before anything is deleted, in case it's invalid
     
     with app.app_context():
         # Clear existing data from the tables. Locations go too: SQLite reuses ids, so
@@ -53,11 +108,13 @@ def seed_data(app=None):
             # Generate a random number of leads for the shift using triangular distribution
             # with daily goal of 15 and an upper cap of 20 leads.
             num_leads = min(int(random.triangular(5, 21, 15)), 20)
+            leads = []
             for _ in range(num_leads):
                 total_minutes = int((shift_end - shift_start).total_seconds() // 60)
                 lead_time = shift_start + timedelta(minutes=random.randint(0, total_minutes))
-                lead = Lead(shift_id=shift.id, timestamp=lead_time, notes=fake.sentence())
-                db.session.add(lead)
+                leads.append(Lead(shift_id=shift.id, timestamp=lead_time, notes=fake.sentence()))
+            db.session.add_all(leads)
+            add_fake_route(shift, leads, center)
             db.session.commit()
         
         print("Creating one active shift with leads...")
@@ -70,10 +127,12 @@ def seed_data(app=None):
         
         # Generate a few leads for the active shift using a similar distribution:
         num_leads = min(int(random.triangular(3, 21, 15)), 20)
+        leads = []
         for _ in range(num_leads):
             lead_time = active_shift_start + (now - active_shift_start) * random.random()
-            lead = Lead(shift_id=active_shift.id, timestamp=lead_time, notes=fake.sentence())
-            db.session.add(lead)
+            leads.append(Lead(shift_id=active_shift.id, timestamp=lead_time, notes=fake.sentence()))
+        db.session.add_all(leads)
+        add_fake_route(active_shift, leads, center)
         db.session.commit()
         
         print("Database seeded successfully!")

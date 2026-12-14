@@ -8,7 +8,7 @@ The goal is to use the app on a real phone while out selling. The login and safe
 2. **Put it online** with `docker compose`, then `tailscale serve` for HTTPS.
 3. **Set up backups** of the live database, and test restoring one.
 4. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later, along with its location.
-5. **Show each shift's path** on a map. Recording where shifts start and end is done, and so are the [shift cards](#shift-cards) the maps go on; the path endpoint is next. See [Shift path map: plan](#shift-path-map-plan).
+5. **Show each shift's path** on a map. Recording where shifts start and end is done, and so are the [shift cards](#shift-cards) the maps go on and the path endpoint; drawing the maps is next. See [Shift path map: plan](#shift-path-map-plan).
 
 ## Self-hosting
 
@@ -93,9 +93,10 @@ Agreed on 2026-12-11. Show one finished shift at a time on a map: where it start
    - **Start:** the page already takes a reading when a shift starts, to trigger the permission prompt. Send that reading as the start point, under the same rule: taken at most 10 seconds before the Start tap.
    - **End:** note the time of the End tap. After the shift is saved as ended, take a fresh reading and send it. It's allowed to arrive after the shift has ended, like a lead's location.
    - **When it fails:** the shift is never held up. If the phone is locked straight after ending, the end point may be lost, and the map just stops at the last lead. A shift restored after reloading the page doesn't take a new start point.
-2. **Path endpoint** `GET /api/shift/<id>/path`:
+2. **Done: path endpoint** `GET /api/shift/<id>/path`:
    - returns the start, each lead in time order with its number, and the end;
-   - each point has latitude, longitude, accuracy and time;
+   - each point has latitude, longitude, accuracy and time, which is when the shift started or ended or the lead was logged;
+   - a lead keeps its number even if an earlier one has no location;
    - leads without a location are counted, so the map can say "2 of 9 leads have no location";
    - a point whose accuracy is worse than 100 m is marked `vague`.
 3. **Leaflet** files go in `static/vendor/leaflet/`. They're loaded only when a map is opened full screen. Add the version and licence (BSD-2) to the folder.
@@ -107,7 +108,7 @@ Agreed on 2026-12-11. Show one finished shift at a time on a map: where it start
    - **If that's interrupted,** the map is made the first time its card comes into view. Never make maps for cards nobody is looking at: OpenStreetMap forbids fetching tiles ahead of time.
    - **Full screen:** tapping the map opens it in Leaflet, with dragging, zooming, numbered leads and accuracy circles. Leaflet loads only then.
    - **Empty state:** "No locations for this shift". If only some leads have none, a line under the map says how many.
-5. **Seed data:**
+5. **Done: seed data:**
    - Give each fake shift a start point, a random walk of lead locations 20–150 m apart, and an end point.
    - Use random accuracy, mostly 5–40 m, with an occasional vague reading of several hundred metres. Leave some leads without a location.
    - This is only fake data for local testing; real shifts always use the real coordinates. Centre it on a made-up default point, not anyone's real area. Setting `SEED_CENTER=lat,lon` in `.env`, which git ignores, moves the fake paths to your own area, so they can be checked against streets you know. Keep it random, as with the insights.

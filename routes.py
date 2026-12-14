@@ -5,6 +5,9 @@ from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
 from models import db, Shift, Lead, LeadLocation, ShiftLocation, ensure_timezone_aware
 
+VAGUE_ACCURACY_M = 100  # A reading less certain than this, such as from cell towers, is only a rough area
+
+
 def utc_iso(dt):
     """Format a stored UTC datetime with its offset, so browsers read it as UTC."""
     return ensure_timezone_aware(dt).isoformat()
@@ -45,6 +48,18 @@ def parse_location(data):
         'accuracy_m': accuracy,
         'captured_at': captured_at.replace(tzinfo=None),
     }, None
+
+
+def path_point(kind, location, time):
+    """One point of a shift's path. `time` is when it happened, not when the phone took the reading."""
+    return {
+        'kind': kind,
+        'latitude': location.latitude,
+        'longitude': location.longitude,
+        'accuracy': location.accuracy_m,
+        'time': utc_iso(time),
+        'vague': location.accuracy_m > VAGUE_ACCURACY_M,
+    }
 
 
 def init_routes(app):
@@ -112,6 +127,39 @@ def init_routes(app):
             db.session.rollback()
             return jsonify({'error': f'Shift already has a location for its {kind}'}), 409
         return jsonify({'shift_id': shift_id, 'kind': kind}), 201
+
+    @app.route('/api/shift/<int:shift_id>/path')
+    def get_shift_path(shift_id):
+        """Where the shift went: its start, each lead in time order, and its end."""
+        shift = db.session.get(Shift, shift_id)
+        if not shift:
+            return jsonify({'error': 'Unknown shift'}), 404
+
+        ends = {location.kind: location for location in ShiftLocation.query.filter_by(shift_id=shift_id)}
+        leads = (
+            db.session.query(Lead, LeadLocation)
+            .outerjoin(LeadLocation, LeadLocation.lead_id == Lead.id)
+            .filter(Lead.shift_id == shift_id)
+            .order_by(Lead.timestamp, Lead.id)
+            .all()
+        )
+
+        points = []
+        if 'start' in ends:
+            points.append(path_point('start', ends['start'], shift.start_time))
+        # Every lead counts towards the numbers, so a lead keeps its number if an earlier one has no location
+        for number, (lead, location) in enumerate(leads, start=1):
+            if location:
+                points.append({**path_point('lead', location, lead.timestamp), 'number': number})
+        if 'end' in ends and shift.end_time:
+            points.append(path_point('end', ends['end'], shift.end_time))
+
+        return jsonify({
+            'shift_id': shift_id,
+            'points': points,
+            'lead_count': len(leads),
+            'leads_without_location': sum(location is None for _, location in leads),
+        })
 
     @app.route('/api/lead/add', methods=['POST'])
     def add_lead():
