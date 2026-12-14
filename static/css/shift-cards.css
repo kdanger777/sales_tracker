@@ -1,0 +1,153 @@
+/* Past shifts as cards. Built by static/js/shift-cards.js. */
+.shift-deck {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain; /* Swiping past the last card shouldn't leave the page */
+    scroll-snap-type: x mandatory;
+    padding-bottom: 8px;
+}
+.shift-deck[hidden] {
+    display: none;
+}
+.shift-card {
+    position: relative;
+    flex: 0 0 min(90%, 340px); /* Leaves the edge of the next card showing */
+    height: 480px;
+    scroll-snap-align: start;
+    perspective: 1200px;
+    cursor: pointer;
+}
+.shift-card-turner {
+    height: 100%;
+    transform-style: preserve-3d;
+    transition: transform 0.4s;
+}
+.shift-card.flipped .shift-card-turner {
+    transform: rotateY(180deg);
+}
+.shift-card-side {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 16px 40px;
+    border: 2px solid #0d6efd;
+    border-radius: 16px;
+    background: #fff;
+    /* Each side is hidden halfway through the turn. backface-visibility alone isn't enough:
+       Safari's engine showed the back, mirrored, on the front. */
+    transition: visibility 0s 0.2s;
+}
+.shift-card-back,
+.shift-card.flipped .shift-card-front {
+    visibility: hidden;
+}
+.shift-card-back {
+    transform: rotateY(180deg);
+}
+.shift-card.flipped .shift-card-back {
+    visibility: visible;
+}
+.shift-card-heading {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+.shift-card-map {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 300 / 212;
+    border-radius: 8px;
+    background: #e9ecef;
+    color: #6c757d;
+}
+.shift-card-leads {
+    margin-top: 16px;
+    font-size: 2.5rem;
+    font-weight: bold;
+    line-height: 1.2;
+    text-align: center;
+}
+.shift-card-pace {
+    text-align: center;
+}
+.shift-card-stats {
+    margin: 0 0 8px;
+    font-size: 0.9rem;
+}
+.shift-card-stats > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 0;
+    border-top: 1px solid #dee2e6;
+}
+.shift-card-stats dt {
+    font-weight: normal;
+    color: #6c757d;
+}
+.shift-card-stats dd {
+    margin: 0;
+    font-weight: bold;
+    text-align: right;
+}
+.shift-card-hours {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    font-size: 0.75rem;
+}
+.shift-card-hour {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+}
+.shift-card-bar {
+    width: 100%;
+    max-width: 44px;
+    border-radius: 3px 3px 0 0;
+    background: #9ec5fe;
+}
+.shift-card-bar.peak {
+    background: #0d6efd;
+}
+.shift-card-hour-label {
+    height: 1.5em;
+    white-space: nowrap;
+}
+.shift-card-flip {
+    position: absolute;
+    right: 0;
+    bottom: 10px;
+    left: 0;
+    width: max-content;
+    margin: 0 auto;
+    border: 0;
+    background: none;
+    color: #6c757d;
+    font-size: 0.8rem;
+}
+/* Touch screens swipe instead */
+.shift-deck-buttons {
+    display: none;
+}
+@media (hover: hover) {
+    .shift-deck-buttons {
+        display: block;
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .shift-deck {
+        scroll-behavior: smooth;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .shift-card-turner,
+    .shift-card-side {
+        transition: none;
+    }
+}

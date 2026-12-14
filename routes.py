@@ -1,4 +1,5 @@
 import math
+from collections import defaultdict
 from flask import render_template, request, jsonify
 from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
@@ -163,8 +164,17 @@ def init_routes(app):
                 'shifts': []
             })
         
+        # Read every lead at once. Asking for each shift's leads separately took seconds
+        # with a few years of shifts.
+        lead_times = []
+        shift_lead_times = defaultdict(list)
+        for shift_id, timestamp in db.session.query(Lead.shift_id, Lead.timestamp).order_by(Lead.id):
+            # The browser groups these by hour, because only it knows the local time zone
+            lead_times.append(utc_iso(timestamp))
+            shift_lead_times[shift_id].append(lead_times[-1])
+        
         total_shifts = len(shifts)
-        total_leads = sum(shift.leads.count() for shift in shifts)
+        total_leads = sum(len(shift_lead_times[shift.id]) for shift in shifts)
         total_duration = sum(shift.duration() for shift in shifts)
         
         # Calculate metrics with proper error handling
@@ -175,20 +185,16 @@ def init_routes(app):
         app.logger.debug(f"Total duration: {total_duration}, Total leads: {total_leads}")
         app.logger.debug(f"Avg time per lead: {avg_time_per_lead}")
         
-        # The browser groups these by hour, because only it knows the local time zone
-        lead_times = [utc_iso(lead.timestamp) for lead in Lead.query.all()]
-        
         # Format shift data for charts
         shift_data = []
         for shift in shifts:
-            shift_leads = shift.leads.all()
             shift_data.append({
                 'id': shift.id,
                 'start_time': utc_iso(shift.start_time),
                 'end_time': utc_iso(shift.end_time) if shift.end_time else None,
                 'duration': shift.duration(),
-                'lead_count': len(shift_leads),
-                'lead_times': [utc_iso(lead.timestamp) for lead in shift_leads]
+                'lead_count': len(shift_lead_times[shift.id]),
+                'lead_times': shift_lead_times[shift.id]
             })
         
         return jsonify({

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Sales Tracker</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/shift-cards.css') }}" rel="stylesheet">
     <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
     <style>
         .timer-display {
@@ -117,6 +118,18 @@
                 </div>
             </div>
         </div>
+
+        <section id="past-shifts" class="mt-4" aria-labelledby="past-shifts-title">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h3 id="past-shifts-title" class="mb-0">Past Shifts</h3>
+                <div class="shift-deck-buttons">
+                    <button id="newer-shift-btn" type="button" class="btn btn-outline-primary btn-sm" disabled>‹ Newer</button>
+                    <button id="older-shift-btn" type="button" class="btn btn-outline-primary btn-sm" disabled>Older ›</button>
+                </div>
+            </div>
+            <p id="no-shifts-note" class="text-muted" hidden>Each shift you finish becomes a card here.</p>
+            <div id="shift-deck" class="shift-deck" tabindex="0" role="group" aria-labelledby="past-shifts-title" hidden></div>
+        </section>
         
         <div class="row mt-4">
             <div class="col-md-6">
@@ -297,6 +310,7 @@
     </div>
 
     <script src="{{ url_for('static', filename='js/insights.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/shift-cards.js') }}"></script>
     <script>
         // Goes to the sign-in page if this device is no longer signed in
         async function apiFetch(...args) {
@@ -660,6 +674,7 @@
                 completedTodayLeads = todayShifts.reduce((sum, s) => sum + s.lead_count, 0);
                 completedTodaySeconds = todayShifts.reduce((sum, s) => sum + (s.duration || 0), 0);
                 avgLeadsPerShift = data.avg_leads_per_shift;
+                showShiftCards(data.shifts);
 
                 // When no active shift, show today's average pace instead of N/A
                 if (!activeShiftId && completedTodayLeads > 0 && completedTodaySeconds > 0) {

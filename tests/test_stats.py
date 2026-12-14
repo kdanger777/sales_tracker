@@ -1,7 +1,9 @@
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import event
 
+from models import db
 from tests.conftest import BASE_TIME
 
 
@@ -71,3 +73,32 @@ def test_stats_list_each_shift(client, make_shift):
             ],
         }
     ]
+
+
+def test_stats_give_each_shift_its_own_leads(client, make_shift):
+    make_shift(hours=1, lead_minutes=[5])
+    make_shift(start=BASE_TIME + timedelta(days=1), hours=1)
+    make_shift(start=BASE_TIME + timedelta(days=2), hours=1, lead_minutes=[10, 20])
+
+    shifts = client.get("/api/stats").json["shifts"]
+
+    assert [shift["lead_count"] for shift in shifts] == [1, 0, 2]
+    assert shifts[2]["lead_times"] == ["2026-01-17T09:10:00+00:00", "2026-01-17T09:20:00+00:00"]
+
+
+def test_stats_queries_do_not_grow_with_shifts(app, client, make_shift):
+    queries = []
+    with app.app_context():
+        event.listen(db.engine, "before_cursor_execute", lambda *args: queries.append(args[2]))
+
+    def count_queries():
+        queries.clear()
+        client.get("/api/stats")
+        return len(queries)
+
+    make_shift(hours=1, lead_minutes=[5])
+    with_one = count_queries()
+    for days in range(1, 6):
+        make_shift(start=BASE_TIME + timedelta(days=days), hours=1, lead_minutes=[5, 10])
+
+    assert count_queries() == with_one
