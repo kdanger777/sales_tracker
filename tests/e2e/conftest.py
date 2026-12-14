@@ -1,3 +1,4 @@
+import base64
 import threading
 
 import pytest
@@ -10,6 +11,26 @@ from models import db
 # plotly-latest.min.js logs this itself on every load. Remove this allowance once
 # templates/index.html pins an explicit Plotly version.
 KNOWN_CONSOLE_ERROR = "WARNING: plotly-latest.min.js and plotly-latest.js are NO LONGER"
+
+
+BLANK_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+)
+
+
+@pytest.fixture(autouse=True)
+def tiles(request):
+    """Answers map tile requests with a blank image, so tests never download real ones.
+    Returns the addresses asked for."""
+    asked_for = []
+    if "page" in request.fixturenames:
+
+        def answer(route):
+            asked_for.append(route.request.url)
+            route.fulfill(body=BLANK_PNG, content_type="image/png", headers={"Access-Control-Allow-Origin": "*"})
+
+        request.getfixturevalue("page").route("https://tile.openstreetmap.org/**", answer)
+    return asked_for
 
 
 @pytest.fixture

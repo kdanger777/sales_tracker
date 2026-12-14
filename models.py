@@ -56,6 +56,15 @@ class ShiftLocation(db.Model):
     captured_at = db.Column(db.DateTime, nullable=False)  # When the phone took the reading, UTC
 
 
+class ShiftMap(db.Model):
+    """The picture of a finished shift's path, drawn once by the browser. Only /api/shift/<id>/map
+    should load the image itself."""
+    __tablename__ = 'shift_map'
+    shift_id = db.Column(db.Integer, db.ForeignKey('shift.id'), primary_key=True)
+    image = db.Column(db.LargeBinary, nullable=False)  # JPEG
+    version = db.Column(db.BigInteger, nullable=False)  # When it was saved, in ms. Part of the image's address
+
+
 def ensure_timezone_aware(dt):
     """Make sure a datetime has timezone info, adding UTC if missing."""
     if dt is None:

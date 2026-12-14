@@ -1,11 +1,14 @@
 import math
+import time
 from collections import defaultdict
 from flask import render_template, request, jsonify
 from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
-from models import db, Shift, Lead, LeadLocation, ShiftLocation, ensure_timezone_aware
+from models import db, Shift, Lead, LeadLocation, ShiftLocation, ShiftMap, ensure_timezone_aware
 
 VAGUE_ACCURACY_M = 100  # A reading less certain than this, such as from cell towers, is only a rough area
+
+MAX_MAP_BYTES = 1024 * 1024  # They are usually 100 to 200 KB
 
 
 def utc_iso(dt):
@@ -161,6 +164,36 @@ def init_routes(app):
             'leads_without_location': sum(location is None for _, location in leads),
         })
 
+    @app.route('/api/shift/<int:shift_id>/map', methods=['PUT'])
+    def save_shift_map(shift_id):
+        """Keep the map the browser drew, so it never has to be drawn again."""
+        shift = db.session.get(Shift, shift_id)
+        if not shift:
+            return jsonify({'error': 'Unknown shift'}), 404
+        if shift.end_time is None:
+            return jsonify({'error': 'Shift has not ended'}), 409
+
+        request.max_content_length = MAX_MAP_BYTES  # Larger ones get a 413
+        image = request.get_data()
+        if not image.startswith(b'\xff\xd8\xff'):  # How every JPEG begins
+            return jsonify({'error': 'Map must be a JPEG image'}), 400
+
+        version = time.time_ns() // 1_000_000
+        db.session.merge(ShiftMap(shift_id=shift_id, image=image, version=version))
+        db.session.commit()
+        return jsonify({'shift_id': shift_id, 'map_version': version})
+
+    @app.route('/api/shift/<int:shift_id>/map')
+    def get_shift_map(shift_id):
+        shift_map = db.session.get(ShiftMap, shift_id)
+        if not shift_map:
+            return jsonify({'error': 'No map for this shift'}), 404
+        response = app.response_class(shift_map.image, mimetype='image/jpeg')
+        # Safe to keep for good, because the page adds the version to the address
+        response.headers['Cache-Control'] = 'private, max-age=31536000, immutable'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
+
     @app.route('/api/lead/add', methods=['POST'])
     def add_lead():
         shift_id = request.json.get('shift_id')
@@ -216,10 +249,20 @@ def init_routes(app):
         # with a few years of shifts.
         lead_times = []
         shift_lead_times = defaultdict(list)
-        for shift_id, timestamp in db.session.query(Lead.shift_id, Lead.timestamp).order_by(Lead.id):
+        located_leads = defaultdict(int)
+        lead_rows = (
+            db.session.query(Lead.shift_id, Lead.timestamp, LeadLocation.id)
+            .outerjoin(LeadLocation, LeadLocation.lead_id == Lead.id)
+            .order_by(Lead.id)
+        )
+        for shift_id, timestamp, location_id in lead_rows:
             # The browser groups these by hour, because only it knows the local time zone
             lead_times.append(utc_iso(timestamp))
             shift_lead_times[shift_id].append(lead_times[-1])
+            located_leads[shift_id] += location_id is not None
+        
+        located_ends = {shift_id for shift_id, in db.session.query(ShiftLocation.shift_id)}
+        map_versions = dict(db.session.query(ShiftMap.shift_id, ShiftMap.version).all())
         
         total_shifts = len(shifts)
         total_leads = sum(len(shift_lead_times[shift.id]) for shift in shifts)
@@ -242,7 +285,10 @@ def init_routes(app):
                 'end_time': utc_iso(shift.end_time) if shift.end_time else None,
                 'duration': shift.duration(),
                 'lead_count': len(shift_lead_times[shift.id]),
-                'lead_times': shift_lead_times[shift.id]
+                'lead_times': shift_lead_times[shift.id],
+                'leads_without_location': len(shift_lead_times[shift.id]) - located_leads[shift.id],
+                'has_locations': located_leads[shift.id] > 0 or shift.id in located_ends,
+                'map_version': map_versions.get(shift.id)
             })
         
         return jsonify({

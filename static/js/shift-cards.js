@@ -1,10 +1,12 @@
 // Past shifts as cards: swipe between them, tap one to flip it over to its stats.
 //
-// Everything on a card comes from /api/stats. Uses plural() and perHour() from insights.js.
+// The stats come from /api/stats. Each map is a saved image, made by shift-map.js the first time
+// it's needed. Uses plural() and perHour() from insights.js.
 
 const MIN_RATE_SECONDS = 300; // Below this, leads/hr is too noisy to show, as on the gauges
 const MAX_HOUR_BARS = 24;     // A shift left running for days would draw unreadable bars
 const MAX_HOUR_LABELS = 6;
+const MAP_PAUSE_MS = 300;     // A card swiped straight past doesn't need its map made
 
 // Made once and reused: creating one for every label is slow with hundreds of shifts
 const dateFormat = options => {
@@ -87,6 +89,11 @@ function buildShiftCards(rawShifts, now) {
             pace: shift.duration >= MIN_RATE_SECONDS
                 ? `${length} · ${perHour(leads / (shift.duration / 3600))}`
                 : length,
+            hasLocations: shift.has_locations,
+            mapVersion: shift.map_version,
+            mapNote: shift.has_locations && shift.leads_without_location > 0
+                ? `${shift.leads_without_location} of ${plural(leads, 'lead')} ${shift.leads_without_location === 1 ? 'has' : 'have'} no location`
+                : '',
             stats,
             hours: hours.length <= MAX_HOUR_BARS ? hours : [],
             peakLeads: peak.leads
@@ -114,13 +121,57 @@ function hourBars(card) {
     }));
 }
 
+function showSavedMap(map, shiftId, version) {
+    const image = document.createElement('img');
+    image.loading = 'lazy';
+    image.alt = `Map of the shift's path`;
+    image.src = `/api/shift/${shiftId}/map?v=${version}`;
+    map.replaceChildren(image);
+}
+
+function mapCredit() {
+    const link = document.createElement('a');
+    link.href = 'https://www.openstreetmap.org/copyright';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = '© OpenStreetMap contributors';
+    link.addEventListener('click', event => event.stopPropagation()); // Don't flip the card too
+    return link;
+}
+
+// Makes the map for a card the user has stopped at, if it doesn't have one yet
+async function fillMissingMap(slot) {
+    const map = slot.querySelector('.shift-card-map');
+    const shiftId = Number(slot.dataset.shiftId);
+    map.textContent = 'Drawing map…';
+    try {
+        const version = await ensureShiftMap(shiftId);
+        mapObserver.unobserve(slot);
+        if (version) showSavedMap(map, shiftId, version);
+        else map.textContent = 'No locations for this shift';
+    } catch (error) {
+        console.warn('Map not made:', error);
+        map.textContent = "Couldn't draw the map. It'll try again when you come back to this card.";
+    }
+}
+
+const mapTimers = new WeakMap();
+const mapObserver = new IntersectionObserver(entries => entries.forEach(({ target, isIntersecting }) => {
+    clearTimeout(mapTimers.get(target));
+    if (isIntersecting) mapTimers.set(target, setTimeout(() => fillMissingMap(target), MAP_PAUSE_MS));
+}), { threshold: 0.6 });
+
 function shiftCardElement(card) {
+    const map = cardElement('div', 'shift-card-map', card.hasLocations ? '' : 'No locations for this shift');
+    if (card.mapVersion) showSavedMap(map, card.id, card.mapVersion);
     const heading = () => cardElement('div', 'shift-card-heading',
         cardElement('strong', '', card.date), cardElement('span', 'text-muted', card.number));
 
     const front = cardElement('div', 'shift-card-side shift-card-front',
         heading(),
-        cardElement('div', 'shift-card-map', 'Map coming soon'),
+        map,
+        cardElement('div', 'shift-card-map-notes',
+            cardElement('span', '', card.mapNote), card.hasLocations ? mapCredit() : ''),
         cardElement('div', 'shift-card-leads', card.leads),
         cardElement('div', 'shift-card-pace', card.pace));
 
@@ -140,6 +191,7 @@ function shiftCardElement(card) {
     const slot = cardElement('div', 'shift-card', cardElement('div', 'shift-card-turner', front, back), flip);
     slot.dataset.shiftId = card.id;
     slot.addEventListener('click', () => slot.classList.toggle('flipped'));
+    if (card.hasLocations && !card.mapVersion) mapObserver.observe(slot);
     return slot;
 }
 
@@ -161,11 +213,13 @@ let shownShifts = null;
 
 function showShiftCards(shifts) {
     // Stats also reload when nothing has finished. Redrawing then would lose the user's place.
-    const key = JSON.stringify(shifts);
+    // A map made since then is already on its card.
+    const key = JSON.stringify(shifts, (name, value) => (name === 'map_version' ? undefined : value));
     if (key === shownShifts) return;
     shownShifts = key;
 
     const deck = document.getElementById('shift-deck');
+    mapObserver.disconnect();
     deck.replaceChildren(...buildShiftCards(shifts, new Date()).map(shiftCardElement));
     deck.hidden = shifts.length === 0;
     document.getElementById('no-shifts-note').hidden = shifts.length > 0;

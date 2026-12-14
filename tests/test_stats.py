@@ -71,6 +71,9 @@ def test_stats_list_each_shift(client, make_shift):
                 "2026-01-15T09:10:00+00:00",
                 "2026-01-15T09:20:00+00:00",
             ],
+            "leads_without_location": 2,
+            "has_locations": False,
+            "map_version": None,
         }
     ]
 

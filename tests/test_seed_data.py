@@ -3,7 +3,7 @@ from datetime import timezone
 
 import pytest
 
-from models import Lead, LeadLocation, Shift, ShiftLocation, db
+from models import Lead, LeadLocation, Shift, ShiftLocation, ShiftMap, db
 from seed_data import DEFAULT_CENTER, EASTERN, seed_data
 from tests.conftest import BASE_TIME
 
@@ -82,7 +82,7 @@ def test_seed_replaces_existing_data(app, make_shift):
         assert 21 <= Shift.query.count() <= 31
 
 
-def test_seed_removes_old_locations(app, make_shift):
+def test_seed_removes_old_locations_and_maps(app, make_shift):
     """SQLite reuses ids, so a leftover location would belong to a new shift or lead."""
     shift_id = make_shift(hours=1, lead_minutes=[5])
     reading = {"latitude": 1, "longitude": 1, "accuracy_m": 5, "captured_at": BASE_TIME}
@@ -90,6 +90,7 @@ def test_seed_removes_old_locations(app, make_shift):
         lead_id = Lead.query.filter_by(shift_id=shift_id).one().id
         db.session.add(LeadLocation(lead_id=lead_id, **reading))
         db.session.add(ShiftLocation(shift_id=shift_id, kind="start", **reading))
+        db.session.add(ShiftMap(shift_id=shift_id, image=b"old", version=1))
         db.session.commit()
 
     seed_data(app)
@@ -97,6 +98,7 @@ def test_seed_removes_old_locations(app, make_shift):
     with app.app_context():
         assert LeadLocation.query.filter_by(captured_at=BASE_TIME).count() == 0
         assert ShiftLocation.query.filter_by(captured_at=BASE_TIME).count() == 0
+        assert ShiftMap.query.count() == 0
 
 
 def test_every_seeded_shift_has_a_start_and_only_finished_ones_an_end(app):

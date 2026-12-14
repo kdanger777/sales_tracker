@@ -78,10 +78,11 @@ def seed_data(app=None):
     center = seed_center()  # Before anything is deleted, in case it's invalid
     
     with app.app_context():
-        # Clear existing data from the tables. Locations go too: SQLite reuses ids, so
+        # Clear existing data from the tables. Locations and maps go too: SQLite reuses ids, so
         # leftover ones would attach themselves to the new shifts and leads.
         db.session.execute(text("DELETE FROM lead_location"))
         db.session.execute(text("DELETE FROM shift_location"))
+        db.session.execute(text("DELETE FROM shift_map"))
         db.session.execute(text("DELETE FROM lead"))
         db.session.execute(text("DELETE FROM shift"))
         db.session.commit()

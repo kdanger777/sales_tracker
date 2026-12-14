@@ -302,6 +302,13 @@
             </div>
         </div>
 
+        <dialog id="finishing-screen" class="finishing-screen" aria-labelledby="finishing-title">
+            <div class="spinner-border text-primary" aria-hidden="true"></div>
+            <h2 id="finishing-title" class="mb-0">Making your shift card</h2>
+            <p id="finishing-step" class="mb-0" role="status"></p>
+            <p class="text-muted mb-0">Your shift is saved. Keep your phone unlocked until the map is done.</p>
+        </dialog>
+
         {% if login_enabled %}
         <form method="post" action="{{ url_for('logout') }}" class="text-center my-4">
             <button class="btn btn-link text-muted">Sign out</button>
@@ -310,7 +317,9 @@
     </div>
 
     <script src="{{ url_for('static', filename='js/insights.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/shift-map.js') }}"></script>
     <script src="{{ url_for('static', filename='js/shift-cards.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/finish-shift.js') }}"></script>
     <script>
         // Goes to the sign-in page if this device is no longer signed in
         async function apiFetch(...args) {
@@ -413,7 +422,7 @@
                 // Start timer
                 startTimer();
                 debugState();
-                attachShiftStart(activeShiftId, tappedAt); // Not awaited: the shift has already started
+                trackLocation(activeShiftId, attachShiftStart(activeShiftId, tappedAt)); // Not awaited: the shift has already started
                 
                 // Begin the periodic updates that keep today's figures current
                 updateActiveShiftDisplay();
@@ -451,7 +460,8 @@
                     // Here's the fix - use the actual leads array length
                     const leadsCounted = leads.length;
                     
-                    attachShiftEnd(activeShiftId, tappedAt); // Not awaited: the shift is already saved
+                    const endedShiftId = activeShiftId;
+                    trackLocation(endedShiftId, attachShiftEnd(endedShiftId, tappedAt)); // finishShift() below waits for it
 
                     // Stop timer and update UI
                     stopTimer();
@@ -478,10 +488,7 @@
                     seconds = 0;
                     updateTimerDisplay();
                     
-                    // Refresh stats and explicitly log that we're updating insights
-                    console.log("Shift ended, updating stats and insights");
-                    await loadStats(); // Make sure to await this
-                    console.log("Stats and insights should now be updated");
+                    await finishShift(endedShiftId); // Also refreshes the stats
                     
                 } else {
                     alert(`Failed to end shift: ${data.error}`);
@@ -603,6 +610,7 @@
             if (logLeadLocked) return;
             logLeadLocked = true;
             const tappedAt = Date.now();
+            const shiftId = activeShiftId; // The shift may end before the lead is saved
 
             try {
                 if (!activeShiftId) {
@@ -643,7 +651,7 @@
                     // Update pace
                     updateCurrentPace();
 
-                    attachLocation(data.lead_id, tappedAt); // Not awaited: the lead is already saved
+                    trackLocation(shiftId, attachLocation(data.lead_id, tappedAt)); // Not awaited: the lead is already saved
                 } else {
                     alert(`Failed to log lead: ${data.error}`);
                 }
