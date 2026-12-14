@@ -1,14 +1,74 @@
 # Next steps
 
-The goal is to use the app on a real phone while out selling. The login and safety checks are in `main`. Nothing is online yet.
+The goal is to use the app on a real phone while out selling. Everything built so far is in `main` and on GitHub, including the shift cards and maps. The app isn't online yet: it has only been used on a phone through the Mac.
 
-## What to do next
+## Plan for next session
 
-1. **Set up the home server** (see [Self-hosting](#self-hosting)): Docker and Tailscale on the server, Tailscale on the phone.
-2. **Put it online** with `docker compose`, then `tailscale serve` for HTTPS.
-3. **Set up backups** of the live database, and test restoring one.
-4. **Handle weak signal.** A lead that fails to save shows an error and has to be tapped again. It should be kept on the phone and sent later, along with its location.
-5. **Show each shift's path** on a map. Recording where shifts start and end is done, and so are the [shift cards](#shift-cards) and their maps, including full screen. All of it is built. See [Shift path map: plan](#shift-path-map-plan).
+Do these in order. The server comes first because real shifts aren't recorded until it's running. If the server isn't ready, start with step 3, which doesn't need it.
+
+### 1. Put the app online
+
+This needs you at the server and the phone. Follow [Self-hosting](#self-hosting), then check on the phone, **with Wi-Fi off**:
+
+- the address opens over HTTPS and the password works;
+- a short test shift with two leads saves, and its card shows the right map;
+- the shift is still there after the server restarts.
+
+The Docker image was last tested on 2026-12-11, before the cards and maps, so rebuild it and try it on the Mac first.
+
+The test shift stays in the live database, because the app can't delete shifts. Before real use, stop the app, delete `data/sales_tracker.db` and start it again.
+
+### 2. Back up the live database
+
+Do this before relying on the app for real leads. Everything is in one file, `data/sales_tracker.db`, including the saved maps.
+
+- Make a copy every night with SQLite's own backup feature. Copying the file directly while the app is writing can give a broken copy.
+- Keep the last 14 copies on the server, and a second copy on the Mac, sent over Tailscale. A copy on the same disk is lost with it. The Mac may be asleep at night, so it should catch up when it wakes.
+- Restore one into a separate folder, start the app on it, and check the shifts and maps are there. It isn't done until this works.
+
+### 3. Keep working when the signal is weak
+
+Today a lead that can't reach the server shows an error and is lost unless it's tapped again. Its location is only requested after the lead has saved. Starting and ending a shift fail too. The aim is that **every tap counts and is never lost or counted twice**, and that a whole shift can be worked without signal.
+
+**Leads, on the phone**
+- Save each tap to the phone's storage first, with the time, the shift and a random ID. Update the counter straight away, then send it.
+- Take the location at the tap, not after the lead has saved, and keep it with the lead.
+
+**Starting and ending a shift**
+- If the server can't be reached, don't start or end straight away. Ask first, for example "No signal. Start the shift anyway? It will be sent when you're back online." The choices are "Start anyway" and "Cancel", and the same for ending. With signal, nothing changes.
+- After "Start anyway", the timer runs and leads can be logged as normal. The phone gives the shift its own random ID, because the server hasn't numbered it yet.
+- After "End anyway", the shift ends at the time of the tap. Its card and map appear once everything has been sent, and the page says so instead of showing the loading screen.
+- Keep the start and end locations on the phone as well.
+
+**Sending**
+- Send in order: the shift's start, then its leads and locations, then its end.
+- Show what is waiting, such as "2 leads waiting to send".
+- Try again when the signal returns, when the app is reopened and every 30 seconds. Give up on a stuck request after about 10 seconds. iPhones can't send in the background, so the app has to be open.
+- Remove something from the phone only once the server confirms it. If the phone has been signed out, keep everything and send it after signing in.
+- Draw the map only after everything for that shift has been sent, because the image is kept for good.
+
+**On the server**
+- Accept the time of each tap. Today the server uses the time the request arrives, which would be wrong for anything sent later.
+- Recognise an ID it has already saved and return the same lead or shift. Otherwise one whose reply was lost would be counted twice. The IDs need a new table, because `create_all()` can't add columns to `lead` or `shift`.
+- Accept a lead that arrives after its shift ended, if it was tapped during the shift. These are refused today.
+- Decide what happens when a shift started without signal reaches the server while another is still running, for example on another device. It must not be thrown away.
+- Delete a shift's saved map when a lead or location arrives late, so it's drawn again.
+
+**Tests:** a whole shift without signal, cancelling the "anyway" message, a reply that gets lost, closing the app with leads waiting, sending after the shift ended, and being signed out. Then try it on the phone in airplane mode.
+
+### Decided on 2026-12-14
+
+- The second backup copy goes on the Mac.
+- Starting and ending a shift work without signal, after an "are you sure" message.
+
+### Still to decide
+
+**Should the app open with no signal at all?** Until it does, a shift can only be started without signal if the app is already open on the phone. Making it open means storing the whole page on the phone. Suggestion: build step 3 first, then add this if it turns out to matter on real routes.
+
+### Smaller fixes
+
+- **A refused start looks like it worked.** If a shift is already running on another device, the page starts its timer anyway and leads then fail to save until it's reloaded. `startShift()` in `templates/index.html` doesn't check the server's reply. Fix this with step 3.
+- **The page is heavy on a weak signal.** It downloads about 1 MB of Plotly from another company's server before showing anything. Load it after the buttons work, from a fixed version kept in `static/vendor/`, and keep Bootstrap there too.
 
 ## Self-hosting
 
@@ -55,78 +115,44 @@ Changing `APP_PASSWORD` signs every device out.
 
 Tested on 2026-12-11: it refuses to start without the password and key, the login works, leads save, and they survive restarts and a fresh container on the same storage, including root-owned storage.
 
-## Lead locations
+## Locations
 
-Each lead is saved first. The page then asks the phone for a fresh location and sends it to `POST /api/lead/<id>/location`, which stores it in the `lead_location` table: latitude, longitude, accuracy in metres, and when the phone took the reading. The page uses only a reading taken at most 10 seconds before the tap, so a lead is never placed at an earlier door. It checks each reading's own time because iOS Safari hands back old cached readings even when asked not to (seen on an iPhone on 2026-12-11). If location is off or no reading arrives within 15 seconds, the lead keeps no location and a note under the button says so. The permission prompt appears when a shift starts.
+The lead or shift is saved first, and its location follows, so a tap is never held up. Locations are in `lead_location` and `shift_location`: latitude, longitude, accuracy in metres, and when the phone took the reading.
 
-`lead_location` is its own table because `create_all()` adds new tables to an existing database but never adds columns, and there are no migrations. Points with a large accuracy, such as readings based on cell towers, are vague, and the path display should skip or soften them.
+- Only a reading taken at most 10 seconds before the tap is used, so a lead is never placed at an earlier door. The page checks each reading's own time because iOS Safari hands back old cached readings even when asked not to (seen on an iPhone on 2026-12-11).
+- If no reading arrives within 15 seconds, or location is off, the lead or shift simply has no location.
+- The permission prompt appears when a shift starts. A shift restored after reloading the page doesn't take a new start point.
+- These are separate tables because `create_all()` adds new tables to an existing database but never adds columns, and there are no migrations.
 
-## Shift cards
+## Shift cards and maps
 
-Each finished shift is a card in "Past Shifts" on the main screen, newest first. Swipe to move between them and tap one to flip it. The code is `static/js/shift-cards.js` and `static/css/shift-cards.css`, and its tests are in `tests/e2e/test_shift_cards.py`.
+Each finished shift is a card in "Past Shifts", newest first. Swiping, flipping, the maps and the loading screen were all checked on a real iPhone on 2026-12-14.
 
-- Every stat comes from `/api/stats`. One that a shift can't support, such as the max gap with a single lead, is left out.
+| File in `static/js/` | What it does |
+| --- | --- |
+| `shift-cards.js` | The cards, their stats and the swiping |
+| `shift-map.js` | Draws a shift's map once and saves it as an image |
+| `finish-shift.js` | The loading screen after a shift ends |
+| `full-map.js` | The full-screen map |
+
+**Cards**
+- Stats come from `/api/stats`. One that a shift can't support, such as the max gap with a single lead, is left out.
+- The shift with the most leads is gold, and ties are all gold. It needs at least two shifts. Reaching `dailyGoal` (15, in `index.html`) earns a "Goal reached" badge.
 - Each side is hidden with `visibility` halfway through the flip. `backface-visibility` alone showed the back mirrored on the front in Safari's engine.
-- Swiping, scrolling over the cards and flipping were checked on a real iPhone on 2026-12-14, and so were the maps and the loading screen.
-- The shift with the most leads is gold. If several tie, they're all gold. It needs at least two shifts. Any shift with 15 or more leads, the `dailyGoal` in `index.html`, has a "Goal reached" badge.
 
-## Shift path map: plan
+**Maps**
+- The path comes from `GET /api/shift/<id>/path`. Points worse than 100 m are vague: they're faded, and the line and zoom ignore them.
+- The browser draws the map on OpenStreetMap, and the server keeps the image in `shift_map`, at 100–200 KB each. It waits for every location still on its way, because the image is kept for good.
+- If drawing is interrupted, it's tried again when the card next comes into view.
+- Only the icon in the map's corner opens it full screen. Tapping the rest of the map flips the card.
+- Leaflet 1.9.4 is in `static/vendor/leaflet/` and loads only for the full-screen map.
 
-Agreed on 2026-12-11. Show one finished shift at a time on a map: where it started, each lead in order, and where it ended. Points are drawn at the real coordinates the phone recorded, over the real streets. The map appears on the shift's card once it has ended, which keeps it simpler: nothing updates live during a shift. It must stay light and free.
+**OpenStreetMap's rules**
+- Never fetch tiles for a map nobody is looking at, and never in bulk.
+- Keep the "© OpenStreetMap contributors" credit.
+- Tests must not download real tiles. `tests/e2e/conftest.py` answers those requests with a blank image.
 
-### Choices
-
-- **Leaflet with OpenStreetMap tiles.** Leaflet is about 42 KB compressed and needs no API key. Its files go in `static/vendor/leaflet/` at a pinned version, not a CDN, so the map doesn't depend on someone else's server.
-- **OpenStreetMap's rules:** keep the "© OpenStreetMap contributors" credit (Leaflet shows it by default), and never download tiles in bulk. Light personal use like this is allowed.
-- **Privacy:** coordinates never leave the server. The phone fetches map images from OpenStreetMap, so they can see roughly which area is being viewed. Hosting tiles ourselves can come later if that matters, with little code change.
-- **Rejected:**
-  - Plotly's map: Plotly is already loaded, but `plotly-latest` is an old frozen version and its maps are clumsy on a phone.
-  - MapLibre: heavier, and needs WebGL.
-  - Google or Mapbox: these need a key, cost money at volume, and would send the coordinates to a third party.
-  - Dots with no map behind them: nothing to show where they are.
-
-### Steps
-
-1. **Done: record a location when a shift starts and when it ends.** This came first, so real shifts start collecting these points as soon as possible.
-   - New table `shift_location`: `shift_id`, `kind` (`start` or `end`), latitude, longitude, accuracy in metres, and when the reading was taken. It allows one row per shift for each kind. It's a new table for the same reason as `lead_location`: `create_all()` can add tables to an existing database but not columns.
-   - New endpoint `POST /api/shift/<id>/location` with `kind` in the body. It checks values the same way as the lead endpoint, through the shared `parse_location`. It also refuses a second `start` or `end` for the same shift.
-   - **Start:** the page already takes a reading when a shift starts, to trigger the permission prompt. Send that reading as the start point, under the same rule: taken at most 10 seconds before the Start tap.
-   - **End:** note the time of the End tap. After the shift is saved as ended, take a fresh reading and send it. It's allowed to arrive after the shift has ended, like a lead's location.
-   - **When it fails:** the shift is never held up. If the phone is locked straight after ending, the end point may be lost, and the map just stops at the last lead. A shift restored after reloading the page doesn't take a new start point.
-2. **Done: path endpoint** `GET /api/shift/<id>/path`:
-   - returns the start, each lead in time order with its number, and the end;
-   - each point has latitude, longitude, accuracy and time, which is when the shift started or ended or the lead was logged;
-   - a lead keeps its number even if an earlier one has no location;
-   - leads without a location are counted, so the map can say "2 of 9 leads have no location";
-   - a point whose accuracy is worse than 100 m is marked `vague`.
-3. **Done: Leaflet** files go in `static/vendor/leaflet/`. They're loaded only when a map is opened full screen. Add the version and licence (BSD-2) to the folder.
-4. **Done: map on each shift card.** `static/js/shift-map.js` draws it, `static/js/finish-shift.js` is the loading screen and `static/js/full-map.js` is the full-screen map. See [Shift cards](#shift-cards).
-   - **Drawing:** a green dot for the start, a plain dot for each lead, a dark square for the end, and a line joining them in time order. Put "© OpenStreetMap contributors" under the map.
-   - **Vague points** appear faded, and the line skips them so one bad reading doesn't zigzag the path.
-   - **Saved image:** the page draws the map once on a canvas, without Leaflet, and the server keeps the image in the `shift_map` table, at 100–200 KB each. The card loads fast, and a finger dragged across it swipes the cards.
-   - **When a shift ends:** the shift is saved first. A loading screen then waits for the end point and any lead location still on its way, draws and saves the map, and opens the finished card. It asks the phone not to lock itself meanwhile.
-   - **If that's interrupted,** the map is made the first time its card comes into view. Never make maps for cards nobody is looking at: OpenStreetMap forbids fetching tiles ahead of time.
-   - **Full screen:** the icon in the map's corner opens it in Leaflet, with dragging, zooming, numbered leads, accuracy circles, and the time when a point is tapped. Only the icon opens it; tapping the rest of the map flips the card. The ✕, Escape and the phone's back gesture close it. Leaflet loads only then.
-   - **Empty state:** "No locations for this shift". If only some leads have none, a line under the map says how many.
-5. **Done: seed data:**
-   - Give each fake shift a start point, a random walk of lead locations 20–150 m apart, and an end point.
-   - Use random accuracy, mostly 5–40 m, with an occasional vague reading of several hundred metres. Leave some leads without a location.
-   - This is only fake data for local testing; real shifts always use the real coordinates. Centre it on a made-up default point, not anyone's real area. Setting `SEED_CENTER=lat,lon` in `.env`, which git ignores, moves the fake paths to your own area, so they can be checked against streets you know. Keep it random, as with the insights.
-6. **Tests:**
-   - Unit tests for both endpoints: validation, duplicates, ordering, `vague`, and leads without a location.
-   - Browser tests:
-     - start and end points are stored;
-     - the map draws the right number of points;
-     - vague points are faded;
-     - the loading screen waits for the last locations, then shows the finished card;
-     - a saved map is reused, without asking for tiles again;
-     - the empty state shows.
-   - Tests must not download real tiles. Answer tile requests with a blank image using `page.route`; refusing them would log console errors, which the browser tests treat as failures.
-
-### Later
-
-- If the tile requests ever feel too revealing, host tiles locally from one file covering only the area you work in, for example with Protomaps.
-- When the weak-signal work keeps unsent leads on the phone, start and end points must be kept and sent later with them. A location that arrives after its shift's map was saved must also delete that map, so it's drawn again.
+**Privacy:** the coordinates themselves stay on the server, but OpenStreetMap can tell roughly which area is being viewed. If that ever matters, the tiles can be hosted at home, for example with Protomaps.
 
 ## Smart insights
 
@@ -155,13 +181,15 @@ To replace everything in the local database with fake data:
 python seed_data.py
 ```
 
+Fake routes start around Times Square. To use streets you know, add `SEED_CENTER=lat,lon` to `.env`.
+
 It refuses to run without `LOCAL_DEV=1`, so it can't wipe the live database by accident.
 
 ## Running the tests
 
 ```bash
-pytest                  # everything, about 2 minutes
-pytest -m "not e2e"     # skip the browser tests, about 2 seconds
+pytest                  # everything, about 6 minutes
+pytest -m "not e2e"     # skip the browser tests, about 10 seconds
 ```
 
 ## Running the app
