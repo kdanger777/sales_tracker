@@ -2,6 +2,12 @@
 
 The goal is to use the app on a real phone while out selling. One person uses it.
 
+## Start here next session
+
+1. **Be on the branch `work-without-signal`.** The new work, this plan and `CLAUDE.md` exist only there, and only on this Mac, until step 1 is finished.
+2. **Do [step 1](#1-check-the-branch-on-the-phone-then-merge-it) together.** It takes the Mac and the iPhone, and about 20 minutes. Claude gives one check at a time, you say what happened, and Claude records it.
+3. **If the phone isn't to hand,** do the first two items of step 2 on the same branch. They only need the Mac, with Docker Desktop open.
+
 ## Where things are
 
 As of 2026-12-16:
@@ -25,18 +31,61 @@ Do these in order.
 
 ### 1. Check the branch on the phone, then merge it
 
-This can be done through the Mac, before there is a server. Open the app from the home screen.
+No server is needed: the Mac plays the server, with a throwaway database.
 
-- [ ] Start a shift, turn on airplane mode, log a lead, swipe the app away at once, then reopen it with signal. If the lead is gone, fix that first: IndexedDB with strict durability is the likely way, untested.
-- [ ] Work a short shift in airplane mode, from start to end, and check its times, count and map.
-- [ ] With a shift running on the phone, open the app on the Mac. It should only say that a shift is running on another device.
-- [ ] On a bad connection, see whether the wait on Start and End is annoying ([to decide](#to-decide)).
-- [ ] Merge `work-without-signal` into `main` and push. The server installs from GitHub.
+**Set up**
+
+1. On the Mac, in a terminal in the repo:
+
+   ```bash
+   git switch work-without-signal
+   rm -f "$TMPDIR/phone-test.db"
+   DATABASE_URL="sqlite:///$TMPDIR/phone-test.db" caffeinate -i sales_env/bin/flask --app app run --host 127.0.0.1 --port 5007
+   ```
+
+   Don't add `--debug`: the phone's route to it would expose the debugger.
+2. In a second terminal, run `tailscale serve 5007`. It prints an `https://` address. Anyone on your tailnet can use the app without a password while it runs.
+3. On the iPhone, with Tailscale on, open that address in Safari, add it to the home screen, and **use only that icon**. Open it and allow location when asked.
+
+For airplane mode, turn Wi-Fi off too. Turn it on only once the app is open, because the app can't open without signal.
+
+**Check A: one device per shift**
+
+- Do: double-tap Start on the phone. Then open `http://127.0.0.1:5007` on the Mac.
+- Pass: the phone's shift keeps running. The Mac says "A shift is running on another device", offers only "End it from here", and can't log a lead.
+- [ ] A passed
+
+**Check B: force-quit without signal** (the known gap)
+
+- Do: with that shift running, turn on airplane mode, log a lead and swipe the app away at once. Turn signal back on and reopen it. Do this three times.
+- Pass: every time, the phone's count goes up by one and stays, and the Mac shows the same number after a refresh.
+- If it fails: fix it before merging. IndexedDB with strict durability is the likely way, untested. Then do B again.
+- [ ] B passed
+
+**Check C: a whole shift without signal**
+
+- Do: end the shift from A. Turn on airplane mode. Start ("Start anyway"), log two leads a minute apart, lock the phone for a minute, then End ("End anyway"). Note the times, then turn signal back on with the app open.
+- Pass: the timer was right after the lock. "Waiting to send" shows, then clears. The card has two leads, the times you noted (not when the signal returned) and a map.
+- [ ] C passed
+
+**Check D: the wait on a bad connection** (to make a decision, so there's no pass or fail)
+
+- Do: press Ctrl-Z in the first terminal, which leaves requests hanging. Tap Start on the phone and wait for "anyway?", up to 10 seconds, then Cancel. Type `fg` to resume. Start a shift and do the same with End.
+- Decide: is that wait acceptable? If not, how long should it be? Move the answer from [To decide](#to-decide) to [Decided](#decided).
+- [ ] D decided
+
+**Finish**
+
+- [ ] End any shift, check nothing is waiting to send, then press Ctrl-C in both terminals.
+- [ ] Record the results here and in "Where things are", and commit. If code changed, repeat the checks it affects and run all the tests first.
+- [ ] Ask before pushing, then merge and push: `git switch main && git merge --ff-only work-without-signal && git push origin main`. Afterwards, remove item 1 of "Start here next session" and point it at step 2.
+
+The server will have a different address, so it needs its own home-screen icon. Delete this test one then.
 
 ### 2. Put the app online
 
 - [ ] Add `.claude/` to `.dockerignore`, or it's copied into the image.
-- [ ] Rebuild the image and try it on the Mac.
+- [ ] Rebuild the image and try it on the Mac, on a throwaway data folder: it refuses to start without a password, the login works, and a shift with a lead survives a restart. Then update [The Docker image](#the-docker-image).
 - [ ] At the server, follow [Self-hosting](#self-hosting).
 - [ ] On the phone, **with Wi-Fi off**: the address opens over HTTPS and the password works.
 - [ ] A short test shift with two leads saves, its card shows the right map, and it's still there after the server restarts.
