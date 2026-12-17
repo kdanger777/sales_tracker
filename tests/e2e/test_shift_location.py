@@ -95,3 +95,72 @@ def test_restored_shift_takes_an_end_but_no_new_start(app, faked, app_url, own_d
 
     stored = wait_for(lambda: points(app))
     assert stored == [(shift_id, "end", 40.7140, -74.005, 15)]
+
+
+# While the yellow box shows, Start is likely to be refused, so asking for location would be for nothing
+
+
+def open_with_box(page, app_url, make_shift, recent_start):
+    shift_id = make_shift(start=recent_start, hours=None)
+    page.goto(app_url)
+    expect(page.locator("#other-shift")).to_be_visible()
+    return shift_id
+
+
+def test_a_refused_start_does_not_ask_for_location(app, faked, app_url, make_shift, recent_start):
+    open_with_box(faked, app_url, make_shift, recent_start)
+
+    faked.locator("#start-shift-btn").click()
+
+    expect(faked.locator("#shift-note")).to_have_text("A new shift wasn't started.")
+    assert faked.evaluate("watches.size") == 0
+
+
+def test_without_the_box_location_is_read_at_the_tap(app, faked, app_url):
+    faked.goto(app_url)
+    faked.wait_for_load_state("networkidle")
+    faked.route("**/api/shift/active", lambda route: None)  # The server hasn't answered yet
+
+    faked.locator("#start-shift-btn").click()
+
+    expect(faked.locator("#shift-note")).to_have_text("Checking signal…")
+    assert faked.evaluate("watches.size") == 1
+
+
+def test_an_out_of_date_box_still_gets_a_start_location(app, faked, app_url, make_shift, recent_start):
+    other = open_with_box(faked, app_url, make_shift, recent_start)
+    ended = app.test_client().post(f"/api/shift/{other}/end-from-elsewhere", json={"confirm": True})
+    assert ended.status_code == 200
+
+    faked.locator("#start-shift-btn").click()
+    expect(faked.locator("#log-lead-btn")).to_be_enabled()
+    faked.evaluate("deliverReading(40.7128, -74.006, 8, 0)")
+
+    stored = wait_for(lambda: points(app))
+    assert len(stored) == 1
+    assert stored[0][0] != other
+    assert stored[0][1:] == ("start", 40.7128, -74.006, 8)
+
+
+@pytest.mark.expects_failed_requests
+def test_with_the_box_and_no_signal_location_is_read_when_it_asks(app, faked, app_url, make_shift, recent_start):
+    other = open_with_box(faked, app_url, make_shift, recent_start)
+    faked.context.set_offline(True)
+
+    faked.locator("#start-shift-btn").click()
+    expect(faked.locator("#anyway-dialog")).to_be_visible()
+    # Before the answer, which can come too late for a reading to count
+    assert faked.evaluate("watches.size") == 1
+    faked.evaluate("deliverReading(40.7128, -74.006, 8, 0)")
+    confirm = faked.get_by_role("button", name="Start anyway")
+    expect(confirm).to_be_enabled()
+    confirm.click()
+    expect(faked.locator("#log-lead-btn")).to_be_enabled()
+    faked.context.set_offline(False)
+
+    # Not wait_for: the page has to keep running to notice the signal
+    expect(faked.locator("#send-note")).to_be_empty(timeout=10_000)
+    stored = wait_for(lambda: points(app))
+    assert len(stored) == 1
+    assert stored[0][0] != other
+    assert stored[0][1:] == ("start", 40.7128, -74.006, 8)

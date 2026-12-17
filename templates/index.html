@@ -59,6 +59,13 @@
             font-weight: bold;
             white-space: nowrap;
         }
+        /* Bootstrap only fades it, which still looks like it works */
+        #log-lead-btn:disabled {
+            color: #495057;
+            background-color: #ced4da;
+            border-color: #ced4da;
+            opacity: 1;
+        }
         /* Phones: columns stack, so they need gaps, and charts are shorter */
         @media (max-width: 767.98px) {
             .row:not(.g-3) > [class*="col-md-"] + [class*="col-md-"] {
@@ -613,11 +620,12 @@
         }
 
         // Nothing is sent before the question is answered, so Cancel really cancels
-        async function checkSignal(question, confirmText) {
+        async function checkSignal(question, confirmText, beforeAsking = () => {}) {
             shiftNote.textContent = 'Checking signal…';
             const answer = navigator.onLine ? await getRunningShifts() : null;
             shiftNote.textContent = '';
             if (answer) return { go: true, answer };
+            beforeAsking();
             return { go: await askFirst(question, confirmText), answer: null };
         }
 
@@ -627,12 +635,17 @@
         async function startShift() {
             if (checkingTap || currentShift()) return;
             const tappedAt = Date.now();
-            const reading = takeReading(tappedAt);
+            // At the tap, unless the yellow box shows: then Start is likely refused, so it waits until
+            // the shift goes ahead or "anyway?" is asked. The answer to that can come too late.
+            let reading = null;
+            const readLocation = () => (reading ??= takeReading(tappedAt));
+            if (!otherShifts.length) readLocation();
             checkingTap = true;
             startShiftBtn.disabled = true;
             try {
                 const { go, answer } = await checkSignal(
-                    "No signal. Start the shift anyway? It will be sent when you're back online.", 'Start anyway');
+                    "No signal. Start the shift anyway? It will be sent when you're back online.", 'Start anyway',
+                    readLocation);
                 if (!go || currentShift()) return;
 
                 if (answer?.shifts) {
@@ -659,7 +672,7 @@
                     throw error;
                 }
                 changes++;
-                trackLocation(shift.key, keepShiftLocation(shift, 'start', reading));
+                trackLocation(shift.key, keepShiftLocation(shift, 'start', readLocation()));
                 sendSoon();
             } catch (error) {
                 saveFailed('the start of the shift', error);

@@ -4,24 +4,22 @@ The goal is to use the app on a real phone while out selling. One person uses it
 
 ## Start here next session
 
-1. **Switch to the branch `work-without-signal` before changing anything, including this file.** This plan and `CLAUDE.md` are on `main` too, but the code they describe is only on that branch until step 1 is finished. Editing on both is what would cause conflicts.
-2. **Do [step 1](#1-check-the-branch-on-the-phone-then-merge-it) together.** It takes the Mac and the iPhone, and about 20 minutes. Claude gives one check at a time, you say what happened, and Claude records it.
-3. **If the phone isn't to hand,** do the first two items of step 2 on the same branch. They only need the Mac, with Docker Desktop open.
+1. **Do [step 2](#2-put-the-app-online), on a new branch from `main`.** Its first two items only need the Mac, with Docker Desktop open. The rest takes the server and the iPhone.
 
 ## Where things are
 
-As of 2026-12-16:
+As of 2026-12-17:
 
 | Part | State | Where |
 | --- | --- | --- |
 | Shifts, leads, cards, maps, insights, login | Done, checked on an iPhone | `main`, on GitHub |
-| Working without signal | Built, tested only on the Mac | `work-without-signal` on GitHub, not merged |
-| One device per shift | Built, tested only on the Mac | `work-without-signal` on GitHub, not merged |
+| Working without signal | Done, check C passed on an iPhone, B cut short | `main`, on GitHub |
+| One device per shift | Done, check A passed on an iPhone | `main`, on GitHub |
 | Docker image | Last tested 2026-12-11, so out of date | |
 | Server | Not set up | |
 | Backups | Not set up | |
 
-**Known gap: a force-quit can lose the last taps made without signal.** The browser writes `localStorage` to disk a moment after the tap. In a few runs, killing the browser right after a tap lost it in Safari's engine at 0 seconds once in two tries (never at 1 or 6), and in Chromium at 0 and 1 seconds (not at 6). Quitting normally hasn't been tested.
+**Known gap: a force-quit can lose the last taps made without signal.** The browser writes `localStorage` to disk a moment after the tap. In a few runs, killing the browser right after a tap lost it in Safari's engine at 0 seconds once in two tries (never at 1 or 6), and in Chromium at 0 and 1 seconds (not at 6). Quitting normally hasn't been tested. On an iPhone on 2026-12-17, one force-quit kept its lead, which is too few to close the gap ([check B](#1-check-the-branch-on-the-phone-then-merge-it)).
 
 The same delay applies to a new install's device ID. In Chromium, force-quitting right after the very first Start on a new install left the phone seeing its shift as another device's, where "End it from here" is the way out. An install opened 8 seconds earlier got its shift back, as did Safari's engine both times.
 
@@ -45,40 +43,43 @@ No server is needed: the Mac plays the server, with a throwaway database.
 
    Don't add `--debug`: the phone's route to it would expose the debugger.
 2. In a second terminal, run `tailscale serve 5007`. It prints an `https://` address. Anyone on your tailnet can use the app without a password while it runs.
-3. On the iPhone, with Tailscale on, open that address in Safari, add it to the home screen, and **use only that icon**. Open it and allow location when asked.
+3. On the iPhone, with Tailscale on, open that address in Safari, add it to the home screen with "Open as Web App" on, and **use only that icon**. It has no address bar. It asks for location at the first Start: allow it.
 
 For airplane mode, turn Wi-Fi off too. Turn it on only once the app is open, because the app can't open without signal.
 
 **Check A: one device per shift**
 
-- Do: double-tap Start on the phone. Then open `http://127.0.0.1:5007` on the Mac.
-- Pass: the phone's shift keeps running. The Mac says "A shift is running on another device", offers only "End it from here", and can't log a lead.
-- [ ] A passed
+- Do: double-tap Start on the phone. Then open `http://127.0.0.1:5007` on the Mac in a private window, so old development taps in a normal one can't reach the test. Keep it open for B.
+- Pass: the phone's shift keeps running. The Mac says "A shift is running on another device" with "End it from here", and can't log a lead. Start Shift still shows there, but says "A new shift wasn't started."
+- [x] A passed on 2026-12-17. It also showed two problems: the disabled Log New Lead looked too much like a working one, and the Mac asked for its location though no shift started.
+- [x] The disabled Log New Lead, now grey, looks right on the Mac
+- [x] It looks right on the phone
+- [x] A passed again on 2026-12-17 after the location fix, on a reopened app, and Start on the Mac in a new private window didn't ask for location
 
 **Check B: force-quit without signal** (the known gap)
 
 - Do: with that shift running, turn on airplane mode, log a lead and swipe the app away at once. Turn signal back on and reopen it. Do this three times.
-- Pass: every time, the phone's count goes up by one and stays, and the Mac shows the same number after a refresh.
+- Pass: every time, the phone's count goes up by one and stays, and the Mac's yellow box shows the same number after a refresh. The Mac's own Lead Counter stays at 0.
 - If it fails: fix it before merging. IndexedDB with strict durability is the likely way, untested. Then do B again.
-- [ ] B passed
+- **Cut short on 2026-12-17, by decision, so not ticked and not to be repeated.** Round 1 passed: the lead arrived when the app reopened. In round 2 the lead arrived, but the server's log showed no reopening before it, so it may not have tested a force-quit. Round 3 wasn't run.
 
 **Check C: a whole shift without signal**
 
-- Do: end the shift from A. Turn on airplane mode. Start ("Start anyway"), log two leads a minute apart, lock the phone for a minute, then End ("End anyway"). Note the times, then turn signal back on with the app open.
-- Pass: the timer was right after the lock. "Waiting to send" shows, then clears. The card has two leads, the times you noted (not when the signal returned) and a map.
-- [ ] C passed
+- Do: end the shift from A, and wait for "Making your shift card" to close. Turn on airplane mode. Start ("Start anyway"), log two leads a minute apart, lock the phone for a minute, then End ("End anyway"). Note the times, then turn signal back on with the app open.
+- Pass: the timer was right after the lock. "Waiting to send" shows, then clears. The card has two leads and a map. Its back has the start and end you noted (not when the signal returned) and a max gap of about a minute.
+- [x] C passed on 2026-12-17
 
 **Check D: the wait on a bad connection** (to make a decision, so there's no pass or fail)
 
 - Do: press Ctrl-Z in the first terminal, which leaves requests hanging. Tap Start on the phone and wait for "anyway?", up to 10 seconds, then Cancel. Type `fg` to resume. Start a shift and do the same with End.
-- Decide: is that wait acceptable? If not, how long should it be? Move the answer from [To decide](#to-decide) to [Decided](#decided).
-- [ ] D decided
+- Decide: is that wait acceptable? If not, how long should it be? Move the answer to [Decided](#decided).
+- **Skipped on 2026-12-17, by decision, so not ticked and not to be run:** the 10-second wait stays. It was never tried on the phone.
 
 **Finish**
 
-- [ ] End any shift, check nothing is waiting to send, then press Ctrl-C in both terminals.
-- [ ] Record the results here and in "Where things are", and commit. If code changed, repeat the checks it affects and run all the tests first.
-- [ ] Ask before pushing, then merge and push: `git switch main && git merge --ff-only work-without-signal && git push origin main`. If `--ff-only` refuses, `main` has moved: merge it into the branch, run the tests, then try again. Afterwards, remove item 1 of "Start here next session" and point it at step 2.
+- [x] End any shift, check nothing is waiting to send, then press Ctrl-C in both terminals.
+- [x] Record the results here and in "Where things are", and commit. If code changed, repeat the checks it affects and run all the tests first.
+- [x] Ask before pushing, then merge and push: `git switch main && git merge --ff-only work-without-signal && git push origin main`. If `--ff-only` refuses, `main` has moved: merge it into the branch, run the tests, then try again. Afterwards, remove item 1 of "Start here next session" and point it at step 2.
 
 The server will have a different address, so it needs its own home-screen icon. Delete this test one then.
 
@@ -106,10 +107,12 @@ Do this before relying on the app for real leads. Everything is in one file, `da
 - [ ] **Signing out without signal leaves the app**, which can't open again until the signal returns.
 - [ ] **Refused items are only tried again when the page loads**, though the message says "when the app reopens". They also can't be cleared.
 - [ ] **`static/js/main.js` is unused.** Delete it.
+- [ ] **The timer can skip a second when a lead is logged** (seen on 2026-12-17, new with working without signal). The time saved is right. Only the display jumps. The tap redraws the charts (up to 0.38 seconds in the test), and the timer ticks at whatever point in the second the shift was shown, so a tick due late in a second gets pushed into the next. In Chromium at a quarter and an eighth of the CPU speed, 4 of 40 taps skipped, all with ticks 0.9 seconds or later into the second. None of the 20 at full speed did, and nor did any run without taps. Likely fix, untested: time each tick for just after the second changes. Then check it on the iPhone.
+- [ ] **A card's text reverses for a moment as it flips** (seen on 2026-12-17). The flip code predates working without signal. The likely cause: the sides swap at 0.2 seconds, half the time, but the turn's default `ease` timing is edge-on at 0.12. For those 0.08 seconds Safari can show the old side mirrored. An `ease-in-out` turn is edge-on at 0.2 in Chromium, so try that, then check both directions on the iPhone.
 
 ## To decide
 
-- **The wait on Start and End.** They check for signal first, so on a bad connection they take up to 10 seconds before asking "anyway?", and leads can't be logged during that wait on End. Recommended: judge it on the phone, then shorten it if it's annoying.
+Nothing at the moment.
 
 ## Decided
 
@@ -119,6 +122,10 @@ Do this before relying on the app for real leads. Everything is in one file, `da
 | 2026-12-14 | Starting and ending a shift work without signal, after an "are you sure" message |
 | 2026-12-16 | One person uses the app. Several would need accounts, so plan those before adding anyone |
 | 2026-12-16 | A shift works only on the [device that started it](#one-device-per-shift) |
+| 2026-12-17 | Log New Lead is grey when it can't be used, not faded blue |
+| 2026-12-17 | While the yellow box shows, Start doesn't ask for [location](#locations) until the shift goes ahead or "anyway?" appears |
+| 2026-12-17 | Check B doesn't need finishing, and its known gap doesn't hold up the merge |
+| 2026-12-17 | The wait on Start and End stays at up to 10 seconds for now, to be judged on real shifts |
 
 ## On hold: should the app open with no signal?
 
@@ -217,9 +224,12 @@ A shift belongs to the device that started it, not to the login, which can end m
 
 ## Locations
 
-The reading starts at the tap and is queued after it, so a tap is never held up. Closing the app before the reading arrives saves the lead without a location. Locations are in `lead_location` and `shift_location`: latitude, longitude, accuracy in metres, and when the phone took the reading.
+The reading starts at the tap, with the exception below, and is queued after it, so a tap is never held up. Closing the app before the reading arrives saves the lead without a location. Locations are in `lead_location` and `shift_location`: latitude, longitude, accuracy in metres, and when the phone took the reading.
 
 - Only a reading taken from 10 seconds before the tap to 15 seconds after is used, so a lead is never placed at another door, even if the phone was locked meanwhile. The page checks each reading's own time because iOS Safari hands back old cached readings even when asked not to (seen on an iPhone on 2026-12-11).
+- **The exception:** while the yellow box shows, Start is likely to be refused, so its reading waits until the shift goes ahead or "anyway?" appears. The 15 seconds still count from the tap. Two gaps:
+  - If the other shift started before the box caught up, up to 30 seconds, a refused Start still asks for location.
+  - If the box shows and the connection hangs, "anyway?" takes 10 seconds, leaving 5 for the reading. In a test, readings taking 1 and 3 seconds were kept and one taking 7 was lost. A shorter wait would narrow this.
 - If no reading arrives within 15 seconds, or location is off, the lead or shift simply has no location.
 - The permission prompt appears when a shift starts. A shift restored after reloading the page doesn't take a new start point.
 - These are separate tables because `create_all()` adds new tables to an existing database but never adds columns, and there are no migrations.
@@ -238,7 +248,7 @@ Each finished shift is a card in "Past Shifts", newest first. Swiping, flipping,
 **Cards**
 - Stats come from `/api/stats`. One that a shift can't support, such as the max gap with a single lead, is left out.
 - The shift with the most leads is gold, and ties are all gold. It needs at least two shifts. Reaching `dailyGoal` (15, in `index.html`) earns a "Goal reached" badge.
-- Each side is hidden with `visibility` halfway through the flip. `backface-visibility` alone showed the back mirrored on the front in Safari's engine.
+- Each side is hidden with `visibility` at half the flip's time, which isn't yet half the turn ([known glitch](#4-smaller-fixes)). `backface-visibility` alone showed the back mirrored on the front in Safari's engine.
 
 **Maps**
 - The path comes from `GET /api/shift/<id>/path`. Points worse than 100 m are vague: they're faded, and the line and zoom ignore them.

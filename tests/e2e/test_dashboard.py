@@ -31,6 +31,21 @@ def test_summary_cards_show_stats(page, app_url, make_shift):
     expect(page.locator("#avg-time")).to_have_text("30 min")
 
 
+def test_log_lead_is_grey_until_a_shift_is_running(page, app_url):
+    # Bootstrap only fades it, which is too close to the working blue to tell apart
+    page.goto(app_url)
+    button = page.locator("#log-lead-btn")
+
+    expect(button).to_be_disabled()
+    expect(button).to_have_css("background-color", "rgb(206, 212, 218)")
+    expect(button).to_have_css("opacity", "1")
+
+    page.locator("#start-shift-btn").click()
+
+    expect(button).to_be_enabled()
+    expect(button).to_have_css("background-color", "rgb(13, 110, 253)")
+
+
 @pytest.mark.parametrize("chart", CHARTS)
 def test_chart_renders_with_data(page, app_url, make_shift, chart):
     make_shift(hours=2, lead_minutes=[10, 20, 30, 40])
