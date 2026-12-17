@@ -3,7 +3,7 @@ from datetime import timezone
 
 import pytest
 
-from models import Lead, LeadLocation, Shift, ShiftLocation, ShiftMap, db
+from models import Lead, LeadClientId, LeadLocation, Shift, ShiftClientId, ShiftLocation, ShiftMap, db
 from seed_data import DEFAULT_CENTER, EASTERN, seed_data
 from tests.conftest import BASE_TIME
 
@@ -91,6 +91,8 @@ def test_seed_removes_old_locations_and_maps(app, make_shift):
         db.session.add(LeadLocation(lead_id=lead_id, **reading))
         db.session.add(ShiftLocation(shift_id=shift_id, kind="start", **reading))
         db.session.add(ShiftMap(shift_id=shift_id, image=b"old", version=1))
+        db.session.add(ShiftClientId(client_id="a" * 32, shift_id=shift_id))
+        db.session.add(LeadClientId(client_id="b" * 32, lead_id=lead_id))
         db.session.commit()
 
     seed_data(app)
@@ -99,6 +101,7 @@ def test_seed_removes_old_locations_and_maps(app, make_shift):
         assert LeadLocation.query.filter_by(captured_at=BASE_TIME).count() == 0
         assert ShiftLocation.query.filter_by(captured_at=BASE_TIME).count() == 0
         assert ShiftMap.query.count() == 0
+        assert ShiftClientId.query.count() == LeadClientId.query.count() == 0
 
 
 def test_every_seeded_shift_has_a_start_and_only_finished_ones_an_end(app):

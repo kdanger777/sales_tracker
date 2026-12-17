@@ -45,6 +45,7 @@ def test_path_has_start_lead_and_end(client, make_shift, locate):
         "shift_id": shift_id,
         "lead_count": 1,
         "leads_without_location": 0,
+        "revision": "1-1-2",
         "points": [
             {"kind": "start", "latitude": 40.1, "time": "2026-01-15T09:00:00+00:00", **shared},
             {"kind": "lead", "number": 1, "latitude": 40.2, "time": "2026-01-15T09:05:00+00:00", **shared},

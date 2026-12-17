@@ -139,7 +139,10 @@ function expandButton(shiftId) {
     return button;
 }
 
+const shownMapVersions = new Map();
+
 function showSavedMap(map, shiftId, version) {
+    shownMapVersions.set(shiftId, version);
     const image = document.createElement('img');
     image.loading = 'lazy';
     image.alt = `Map of the shift's path`;
@@ -165,9 +168,14 @@ async function fillMissingMap(slot) {
     try {
         const version = await ensureShiftMap(shiftId);
         mapObserver.unobserve(slot);
+        delete slot.dataset.needsMap;
         if (version) showSavedMap(map, shiftId, version);
         else map.textContent = 'No locations for this shift';
     } catch (error) {
+        if (error instanceof MapWaitingError) {
+            map.textContent = 'The map will be drawn once everything has been sent.';
+            return;
+        }
         console.warn('Map not made:', error);
         map.textContent = "Couldn't draw the map. It'll try again when you come back to this card.";
     }
@@ -214,8 +222,19 @@ function shiftCardElement(card) {
         cardElement('div', 'shift-card-turner', front, back), flip);
     slot.dataset.shiftId = card.id;
     slot.addEventListener('click', () => slot.classList.toggle('flipped'));
-    if (card.hasLocations && !card.mapVersion) mapObserver.observe(slot);
+    if (card.hasLocations && !card.mapVersion) {
+        slot.dataset.needsMap = '';
+        mapObserver.observe(slot);
+    }
     return slot;
+}
+
+// Observing again reports whether each is in view, so only a card being looked at is drawn
+function retryMissingMaps() {
+    document.querySelectorAll('.shift-card[data-needs-map]').forEach(slot => {
+        mapObserver.unobserve(slot);
+        mapObserver.observe(slot);
+    });
 }
 
 function updateDeckButtons() {
@@ -234,11 +253,18 @@ function moveDeck(direction) {
 
 let shownShifts = null;
 
-function showShiftCards(shifts, goal) {
+// mapsShown is which maps were showing when the stats were asked for
+function showShiftCards(shifts, goal, mapsShown = new Map()) {
     // Stats also reload when nothing has finished. Redrawing then would lose the user's place.
     // A map made since then is already on its card.
     const key = JSON.stringify(shifts, (name, value) => (name === 'map_version' ? undefined : value));
-    if (key === shownShifts) return;
+    // Unless the server has dropped or replaced a map that was showing, because more arrived for its shift
+    const changedMaps = shifts.filter(shift => mapsShown.has(shift.id) && mapsShown.get(shift.id) !== shift.map_version);
+    changedMaps.forEach(shift => {
+        shownMapVersions.delete(shift.id);
+        forgetShiftMap(shift.id);
+    });
+    if (key === shownShifts && changedMaps.length === 0) return;
     shownShifts = key;
 
     const deck = document.getElementById('shift-deck');

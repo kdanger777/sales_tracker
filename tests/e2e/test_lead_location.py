@@ -140,7 +140,7 @@ def test_denied_location_still_saves_lead_without_a_popup(app, page, app_url, di
     log_lead(page, 1)
 
     expect(page.locator("#location-note")).to_contain_text("Location is off")
-    assert lead_ids(app) and locations(app) == []
+    assert wait_for(lambda: lead_ids(app)) and locations(app) == []
     assert dialogs == []
 
 
@@ -150,5 +150,5 @@ def test_slow_location_does_not_delay_the_lead(app, faked, app_url):
     faked.locator("#log-lead-btn").click()  # No reading ever arrives
 
     expect(faked.locator("#lead-count")).to_have_text("1", timeout=1000)
-    assert len(lead_ids(app)) == 1
+    wait_for(lambda: len(lead_ids(app)) == 1)
     assert locations(app) == []

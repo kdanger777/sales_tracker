@@ -99,6 +99,7 @@
                             <button id="end-shift-btn" class="btn btn-danger" style="display: none;">End Shift</button>
                         </div>
                         <p id="shift-note" class="text-center mt-2 mb-0" role="status"></p>
+                        <p id="send-note" class="text-center small mt-2 mb-0" role="status"></p>
                     </div>
                 </div>
             </div>
@@ -302,6 +303,14 @@
             </div>
         </div>
 
+        <dialog id="anyway-dialog" class="anyway-dialog" aria-labelledby="anyway-text">
+            <p id="anyway-text"></p>
+            <div class="d-grid gap-2">
+                <button id="anyway-confirm-btn" type="button" class="btn btn-warning btn-lg"></button>
+                <button id="anyway-cancel-btn" type="button" class="btn btn-outline-secondary btn-lg">Cancel</button>
+            </div>
+        </dialog>
+
         <dialog id="finishing-screen" class="finishing-screen" aria-labelledby="finishing-title">
             <div class="spinner-border text-primary" aria-hidden="true"></div>
             <h2 id="finishing-title" class="mb-0">Making your shift card</h2>
@@ -325,6 +334,7 @@
     </div>
 
     <script src="{{ url_for('static', filename='js/insights.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/outbox.js') }}"></script>
     <script src="{{ url_for('static', filename='js/shift-map.js') }}"></script>
     <script src="{{ url_for('static', filename='js/shift-cards.js') }}"></script>
     <script src="{{ url_for('static', filename='js/full-map.js') }}"></script>
@@ -334,10 +344,20 @@
         async function apiFetch(...args) {
             const response = await fetch(...args);
             if (response.status === 401) {
-                window.location.href = '/login';
+                goToSignIn();
                 return new Promise(() => {}); // Stop here, the page is about to change
             }
             return response;
+        }
+
+        // What's waiting stays on the phone and is sent after signing in. A location still being
+        // read would be lost with the page, so that finishes first.
+        let leavingToSignIn = false;
+        async function goToSignIn() {
+            if (leavingToSignIn) return;
+            leavingToSignIn = true;
+            await allLocationsSettled();
+            window.location.href = '/login';
         }
 
         // Global variables
@@ -349,8 +369,6 @@
         // Today's figures. Completed shifts come from /api/stats, the current shift
         // from the page, and refreshDailyFigures() combines them.
         const MIN_EFFICIENCY_SECONDS = 300; // Below this, leads/hour is too noisy to show
-        let completedTodayLeads = 0;
-        let completedTodaySeconds = 0;
         let avgLeadsPerShift = 0;
         let bestEfficiency = 1;
         let completedShifts = [];
@@ -362,28 +380,28 @@
         const endShiftBtn = document.getElementById('end-shift-btn');
         const logLeadBtn = document.getElementById('log-lead-btn');
         const shiftNote = document.getElementById('shift-note');
-        
-        // Add near the top of the script section
-        function debugState() {
-            console.log("Current state:", {
-                activeShiftId,
-                secondsElapsed: seconds,
-                leadsCount: leads.length
-            });
-        }
+        const sendNote = document.getElementById('send-note');
 
         // Timer functions
-        function startTimer() {
+        let timedFrom = null;
+
+        // Counted from the start time, because a locked phone pauses the interval
+        function tick() {
+            seconds = Math.max(0, (Date.now() - timedFrom) / 1000);
+            updateTimerDisplay();
+            updateCurrentPace();
+        }
+
+        function startTimer(startedAt) {
             stopTimer(); // Two timers at once would make the clock run fast
-            timer = setInterval(() => {
-                seconds++;
-                updateTimerDisplay();
-                updateCurrentPace();
-            }, 1000);
+            timedFrom = startedAt;
+            tick();
+            timer = setInterval(tick, 1000);
         }
         
         function stopTimer() {
             clearInterval(timer);
+            timedFrom = null;
         }
         
         function updateTimerDisplay() {
@@ -405,40 +423,193 @@
             timerDisplay.textContent = formattedTime;
         }
         
-        // API functions
-        // Modify startShift function to include debugging
-        async function startShift() {
-            const tappedAt = Date.now();
+        // The shift in progress, as saved on this phone
+        function currentShift() {
+            return savedShifts().filter(shift => !shift.end).sort((a, b) => b.start - a.start)[0] || null;
+        }
+
+        // With any still waiting to send, in case another tab logged them
+        function leadsOf(shift) {
+            const byId = new Map(shift.leads.map(lead => [lead.id, lead]));
+            waitingItems()
+                .filter(item => item.type === 'lead' && item.shift === shift.key)
+                .forEach(item => byId.set(item.body.client_id, { id: item.body.client_id, at: item.body.tapped_at }));
+            return [...byId.values()];
+        }
+
+        let changes = 0; // Counts changes, so an answer from before one is ignored
+        let checkingTap = false; // While Start or End finds out whether there is signal
+
+        // Sets the buttons, timer and counter from what's saved on the phone
+        function showShift() {
+            const shift = currentShift();
+            activeShiftId = shift ? shift.key : null;
+            leads = shift ? leadsOf(shift) : [];
+            startShiftBtn.style.display = shift ? 'none' : 'block';
+            endShiftBtn.style.display = shift ? 'block' : 'none';
+            logLeadBtn.disabled = !shift || checkingTap;
+            leadCount.textContent = leads.length;
+            if (!shift) {
+                stopTimer();
+                seconds = 0;
+                updateTimerDisplay();
+            } else if (timedFrom !== shift.start) {
+                startTimer(shift.start);
+            }
+        }
+
+        function showFigures() {
+            refreshDailyFigures();
+            if (activeShiftId) updatePaceDisplay(leads.length, seconds);
+            else showTodaysPace();
+        }
+
+        function saveFailed(what, error) {
+            console.warn(`${what} not saved on the phone:`, error);
+            alert(`Couldn't save ${what} on this phone, so it wasn't counted. Check that storage isn't full or turned off.`);
+        }
+
+        // The server's running shifts, or null if it can't be reached or its answer isn't the app's
+        async function getRunningShifts() {
             try {
-                console.log("Starting shift...");
-                const response = await apiFetch('/api/shift/start', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'}
-                });
-                
-                const data = await response.json();
-                console.log("API response:", data);
-                
-                activeShiftId = data.shift_id;
-                console.log("Set activeShiftId to:", activeShiftId);
-                
-                // Update UI
-                shiftNote.textContent = '';
-                startShiftBtn.style.display = 'none';
-                endShiftBtn.style.display = 'block';
-                logLeadBtn.disabled = false;
-                
-                // Start timer
-                startTimer();
-                debugState();
-                trackLocation(activeShiftId, attachShiftStart(activeShiftId, tappedAt)); // Not awaited: the shift has already started
-                
-                // Begin the periodic updates that keep today's figures current
-                updateActiveShiftDisplay();
-                
+                const { status, data } = await requestJson('/api/shift/active');
+                if (status === 401) return { signedOut: true };
+                if (status !== 200 || !data || data.active_shift === undefined) return null;
+                return { shifts: data.active_shifts || [] };
             } catch (error) {
-                console.error('Error starting shift:', error);
-                alert('Failed to start shift');
+                console.warn('No answer from the server:', error);
+                return null;
+            }
+        }
+
+        const isSameShift = (saved, running) => saved.key === running.client_id || saved.id === running.id;
+
+        // Saves a shift running on the server as this phone's current one
+        function adoptShift(running, saved = null) {
+            const onServer = running.leads.map(lead =>
+                ({ id: lead.client_id || String(lead.id), at: Date.parse(lead.timestamp) }));
+            const shift = {
+                key: saved ? saved.key : running.client_id || String(running.id),
+                id: running.id,
+                start: saved ? saved.start : Date.parse(running.start_time),
+                end: null,
+                leads: onServer
+            };
+            shift.leads = leadsOf(shift); // Adds any the server doesn't have yet
+            saveShift(shift);
+        }
+
+        function endedOnThisPhone(running) {
+            return savedShifts().some(shift => shift.end && isSameShift(shift, running));
+        }
+
+        // Catches up with shifts started, ended or added to on other devices
+        async function syncWithServer() {
+            if (checkingTap) return;
+            const changesBefore = changes;
+            const answer = await getRunningShifts();
+            if (!answer) return;
+            if (answer.signedOut) return goToSignIn();
+            if (checkingTap || changesBefore !== changes) return;
+
+            try {
+                let shift = currentShift();
+                if (shift) {
+                    const running = answer.shifts.find(candidate => isSameShift(shift, candidate));
+                    const waiting = waitingItems().filter(item => item.shift === shift.key);
+                    if (running) {
+                        adoptShift(running, shift);
+                    } else if (!waiting.some(item => item.type === 'start' || !refusedItems.has(item.id))) {
+                        saveShift({ ...shift, end: Math.max(Date.now(), shift.start) });
+                        shiftNote.textContent = 'This shift was ended on another device.';
+                        loadStats();
+                        shift = null;
+                    }
+                }
+                if (!shift) {
+                    const other = answer.shifts.find(candidate => !endedOnThisPhone(candidate));
+                    if (other) adoptShift(other);
+                }
+            } catch (error) {
+                console.warn('Could not save the shift from the server:', error);
+                return;
+            }
+            const wasRunning = activeShiftId;
+            showShift();
+            if (activeShiftId || wasRunning) showFigures();
+        }
+
+        const ANYWAY_DELAY_MS = 500; // So the second tap of a double-tap can't confirm
+
+        function askAnyway(question, confirmText) {
+            const dialog = document.getElementById('anyway-dialog');
+            const confirmBtn = document.getElementById('anyway-confirm-btn');
+            document.getElementById('anyway-text').textContent = question;
+            confirmBtn.textContent = confirmText;
+            confirmBtn.disabled = true;
+            const enable = setTimeout(() => { confirmBtn.disabled = false; }, ANYWAY_DELAY_MS);
+            dialog.returnValue = '';
+            dialog.showModal();
+            document.getElementById('anyway-cancel-btn').focus();
+            return new Promise(resolve => dialog.addEventListener('close', () => {
+                clearTimeout(enable);
+                resolve(dialog.returnValue === 'anyway');
+            }, { once: true }));
+        }
+
+        // Nothing is sent before the question is answered, so Cancel really cancels
+        async function checkSignal(question, confirmText) {
+            shiftNote.textContent = 'Checking signal…';
+            const answer = navigator.onLine ? await getRunningShifts() : null;
+            shiftNote.textContent = '';
+            if (answer) return { go: true, answer };
+            return { go: await askAnyway(question, confirmText), answer: null };
+        }
+
+        // End Shift appears where Start Shift was, so it stays off briefly for the same reason as below
+        const END_SHIFT_COOLDOWN_MS = 1000;
+
+        async function startShift() {
+            if (checkingTap || currentShift()) return;
+            const tappedAt = Date.now();
+            const reading = takeReading(tappedAt);
+            checkingTap = true;
+            startShiftBtn.disabled = true;
+            try {
+                const { go, answer } = await checkSignal(
+                    "No signal. Start the shift anyway? It will be sent when you're back online.", 'Start anyway');
+                if (!go || currentShift()) return;
+
+                const running = answer?.shifts?.find(candidate => !endedOnThisPhone(candidate));
+                if (running) {
+                    adoptShift(running);
+                    changes++;
+                    shiftNote.textContent = "A shift is already running, so a new one wasn't started. It's shown here.";
+                    return;
+                }
+
+                const shift = { key: newId(), id: null, start: tappedAt, end: null, leads: [] };
+                saveShift(shift);
+                try {
+                    queueItem('start', shift, '/api/shift/start', { client_id: shift.key, tapped_at: tappedAt });
+                } catch (error) {
+                    forgetShift(shift.key);
+                    throw error;
+                }
+                changes++;
+                trackLocation(shift.key, keepShiftLocation(shift, 'start', reading));
+                sendSoon();
+            } catch (error) {
+                saveFailed('the start of the shift', error);
+            } finally {
+                checkingTap = false;
+                startShiftBtn.disabled = false;
+                if (currentShift()) {
+                    endShiftBtn.disabled = true;
+                    setTimeout(() => { endShiftBtn.disabled = false; }, END_SHIFT_COOLDOWN_MS);
+                }
+                showShift();
+                showFigures();
             }
         }
         
@@ -447,72 +618,52 @@
         const START_SHIFT_COOLDOWN_MS = 1000;
 
         async function endShift() {
+            const tapped = currentShift();
+            if (checkingTap || !tapped) return;
             const tappedAt = Date.now();
+            const reading = takeReading(tappedAt);
+            checkingTap = true;
             endShiftBtn.disabled = true;
-            try {
-                if (!activeShiftId) {
-                    alert('No active shift to end');
-                    return;
-                }
-                
-                const response = await apiFetch('/api/shift/end', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({ shift_id: activeShiftId })
-                });
-                
-                const data = await response.json();
-                
-                if (response.ok) {
-                    // Here's the fix - use the actual leads array length
-                    const leadsCounted = leads.length;
-                    
-                    const endedShiftId = activeShiftId;
-                    trackLocation(endedShiftId, attachShiftEnd(endedShiftId, tappedAt)); // finishShift() below waits for it
+            logLeadBtn.disabled = true; // A lead now would fall after the end
 
-                    // Stop timer and update UI
-                    stopTimer();
-                    activeShiftId = null;
-                    
-                    // Update UI elements
-                    startShiftBtn.disabled = true;
-                    setTimeout(() => { startShiftBtn.disabled = false; }, START_SHIFT_COOLDOWN_MS);
-                    startShiftBtn.style.display = 'block';
-                    endShiftBtn.style.display = 'none';
-                    endShiftBtn.disabled = false; // Ready for the next shift, even if the stats below load slowly
-                    logLeadBtn.disabled = true;
-                    
-                    // On the page, not an alert: an alert pauses the page, which can lose the end location
-                    shiftNote.textContent = `Shift ended. You logged ${leadsCounted} ${leadsCounted === 1 ? 'lead' : 'leads'}.`;
-                    
-                    // Reset leads array after displaying count
-                    leads = [];
-                    
-                    // Reset lead count display to 0
-                    document.getElementById('lead-count').textContent = "0";
-                    
-                    // Reset timer display
-                    seconds = 0;
-                    updateTimerDisplay();
-                    
-                    await finishShift(endedShiftId); // Also refreshes the stats
-                    
-                } else {
-                    alert(`Failed to end shift: ${data.error}`);
-                }
+            let ended = null;
+            let hadSignal = false;
+            try {
+                const { go, answer } = await checkSignal(
+                    "No signal. End the shift anyway? It will be sent when you're back online.", 'End anyway');
+                const shift = savedShift(tapped.key);
+                if (!go || !shift || shift.end) return;
+
+                const shiftLeads = leadsOf(shift);
+                const endedAt = Math.max(tappedAt, shift.start, ...shiftLeads.map(lead => lead.at));
+                queueItem('end', shift, '/api/shift/end', { shift_id: shiftRef(shift.key), tapped_at: endedAt });
+                ended = { ...shift, end: endedAt, leads: shiftLeads };
+                saveShift(ended);
+                changes++;
+                hadSignal = Boolean(answer && !answer.signedOut);
+                trackLocation(ended.key, keepShiftLocation(ended, 'end', reading)); // finishShift() below waits for it
+
+                startShiftBtn.disabled = true;
+                setTimeout(() => { startShiftBtn.disabled = false; }, START_SHIFT_COOLDOWN_MS);
+                // On the page, not an alert: an alert pauses the page, which can lose the end location
+                shiftNote.textContent =
+                    `Shift ended. You logged ${shiftLeads.length} ${shiftLeads.length === 1 ? 'lead' : 'leads'}.`;
+                sendSoon();
             } catch (error) {
-                console.error('Error ending shift:', error);
-                alert('Failed to end shift');
+                saveFailed('the end of the shift', error);
             } finally {
-                endShiftBtn.disabled = false;
+                checkingTap = false;
+                endShiftBtn.disabled = false; // Ready for the next shift, even if the stats below load slowly
+                showShift();
+                showFigures();
             }
+            if (!ended) return;
+            if (hadSignal) await finishShift(ended.key); // Also refreshes the stats
+            syncWithServer(); // Another shift may still be running
         }
         
         // Where each shift started and ended and each lead happened, for showing the shift's
-        // path later. The reading is taken after the shift or lead is saved, so tapping stays
-        // instant. A stale reading would put a lead at the previous door, and iOS Safari hands back cached readings even when
+        // path later. The reading starts at the tap, and the tap never waits for it. A stale reading would put a lead at the previous door, and iOS Safari hands back cached readings even when
         // asked not to, so each reading's own time is checked here.
         const MAX_READING_AGE_MS = 10000; // Before the tap
         const LOCATION_TIMEOUT_MS = 15000;
@@ -536,7 +687,9 @@
                 const timer = setTimeout(() => finish(reject, {code: LOCATION_TIMED_OUT}), LOCATION_TIMEOUT_MS);
                 watchId = navigator.geolocation.watchPosition(
                     (position) => {
-                        if (position.timestamp >= since - MAX_READING_AGE_MS) finish(resolve, position);
+                        // A locked phone pauses the timeout, so a reading can also be too late: from the next door
+                        const age = position.timestamp - since;
+                        if (age >= -MAX_READING_AGE_MS && age <= LOCATION_TIMEOUT_MS) finish(resolve, position);
                     },
                     (error) => {
                         // Other errors can clear up while watching; the timer ends the wait
@@ -554,60 +707,47 @@
             locationNote.hidden = false;
         }
 
-        // A failed save is only logged: the shift or lead itself is already stored
-        async function sendLocation(url, position, extra = {}) {
-            try {
-                const response = await apiFetch(url, {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        ...extra,
-                        latitude: position.coords.latitude,
-                        longitude: position.coords.longitude,
-                        accuracy: position.coords.accuracy,
-                        captured_at: position.timestamp
-                    })
-                });
-                if (!response.ok) console.warn('Location not saved:', response.status);
-            } catch (error) {
-                console.warn('Location not saved:', error);
-            }
+        // Settles either way, so a reading for a cancelled tap can just be dropped
+        function takeReading(tappedAt) {
+            return getFreshPosition(tappedAt).then(position => ({
+                location: {
+                    latitude: position.coords.latitude,
+                    longitude: position.coords.longitude,
+                    accuracy: position.coords.accuracy,
+                    captured_at: position.timestamp
+                }
+            }), error => ({ error }));
         }
 
-        // Also brings up the permission prompt, so it doesn't interrupt the first lead
-        async function attachShiftStart(shiftId, tappedAt) {
-            let position;
+        function keepLocation(type, shift, url, body) {
             try {
-                position = await getFreshPosition(tappedAt);
+                queueItem(type, shift, url, body);
             } catch (error) {
-                if (error.code === PERMISSION_DENIED) showLocationProblem(error);
+                console.warn('Location not saved on the phone:', error); // The shift or lead itself is already kept
                 return;
             }
-            locationNote.hidden = true;
-            await sendLocation(`/api/shift/${shiftId}/location`, position, {kind: 'start'});
+            sendSoon();
         }
 
-        async function attachShiftEnd(shiftId, tappedAt) {
-            let position;
-            try {
-                position = await getFreshPosition(tappedAt);
-            } catch (error) {
-                console.warn('No location for the end of the shift:', error.code);
+        // The start also brings up the permission prompt, so it doesn't interrupt the first lead
+        async function keepShiftLocation(shift, kind, reading) {
+            const { location, error } = await reading;
+            if (error) {
+                if (kind === 'start' && error.code === PERMISSION_DENIED) showLocationProblem(error);
                 return;
             }
-            await sendLocation(`/api/shift/${shiftId}/location`, position, {kind: 'end'});
+            if (kind === 'start') locationNote.hidden = true;
+            keepLocation('shift-location', shift, `/api/shift/${shift.key}/location`, { kind, ...location });
         }
 
-        async function attachLocation(leadId, tappedAt) {
-            let position;
-            try {
-                position = await getFreshPosition(tappedAt);
-            } catch (error) {
+        async function keepLeadLocation(shift, leadId, reading) {
+            const { location, error } = await reading;
+            if (error) {
                 showLocationProblem(error);
                 return;
             }
             locationNote.hidden = true;
-            await sendLocation(`/api/lead/${leadId}/location`, position);
+            keepLocation('lead-location', shift, `/api/lead/${leadId}/location`, location);
         }
 
         // Ignores repeat clicks so a double-click logs one lead. The cooldown matters
@@ -615,69 +755,148 @@
         const LOG_LEAD_COOLDOWN_MS = 500;
         let logLeadLocked = false;
 
-        async function logLead() {
-            if (logLeadLocked) return;
+        function logLead() {
+            if (logLeadLocked || checkingTap) return;
             logLeadLocked = true;
-            const tappedAt = Date.now();
-            const shiftId = activeShiftId; // The shift may end before the lead is saved
+            setTimeout(() => { logLeadLocked = false; }, LOG_LEAD_COOLDOWN_MS);
+
+            const shift = currentShift();
+            if (!shift) {
+                showShift(); // It was ended in another tab
+                return;
+            }
+            // Check if notes field exists, otherwise use empty string
+            const notesElement = document.getElementById('lead-notes');
+            const notes = notesElement ? notesElement.value : '';
+            const earlier = leadsOf(shift);
+            // Never before the shift or the lead before it, even if the phone's clock steps back
+            const tappedAt = Math.max(Date.now(), shift.start, ...earlier.map(lead => lead.at));
+            const id = newId();
 
             try {
-                if (!activeShiftId) {
-                    alert('No active shift');
-                    return;
-                }
-                
-                // Check if notes field exists, otherwise use empty string
-                const notesElement = document.getElementById('lead-notes');
-                const notes = notesElement ? notesElement.value : '';
-                
-                const response = await apiFetch('/api/lead/add', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        shift_id: activeShiftId,
-                        notes: notes
-                    })
-                });
-                
-                const data = await response.json();
-                
-                if (response.ok) {
-                    // Add lead to local array
-                    leads.push(data);
-                    
-                    // Update lead counter
-                    leadCount.textContent = leads.length;
-                    refreshDailyFigures();
-                    
-                    // Clear notes field if it exists
-                    if (notesElement) {
-                        notesElement.value = '';
-                    }
-                    
-                    // Update pace
-                    updateCurrentPace();
-
-                    trackLocation(shiftId, attachLocation(data.lead_id, tappedAt)); // Not awaited: the lead is already saved
-                } else {
-                    alert(`Failed to log lead: ${data.error}`);
-                }
+                queueItem('lead', shift, '/api/lead/add',
+                    { client_id: id, shift_id: shiftRef(shift.key), tapped_at: tappedAt, notes });
             } catch (error) {
-                console.error('Error logging lead:', error);
-                alert('Failed to log lead');
-            } finally {
-                setTimeout(() => { logLeadLocked = false; }, LOG_LEAD_COOLDOWN_MS);
+                saveFailed('the lead', error);
+                return;
             }
+            try {
+                saveShift({ ...shift, leads: [...earlier, { id, at: tappedAt }] });
+            } catch (error) {
+                console.warn('Counter not saved on the phone:', error); // The lead is queued, which is what counts
+            }
+            changes++;
+            trackLocation(shift.key, keepLeadLocation(shift, id, takeReading(Date.now())));
+            if (notesElement) notesElement.value = '';
+
+            showShift(); // The counter first: redrawing the charts is slow on a phone
+            sendSoon();
+            refreshDailyFigures();
+            updateCurrentPace();
         }
+
+        // Says what's waiting. A send that works straight away isn't worth mentioning.
+        const SEND_NOTE_DELAY_MS = 1500;
+
+        function showSendStatus() {
+            const items = waitingItems();
+            const refused = items.filter(item => refusedItems.has(item.id));
+            const waiting = items.filter(item => !refusedItems.has(item.id));
+            const lines = [];
+            if (waiting.some(item => !navigator.onLine || Date.now() - item.queued >= SEND_NOTE_DELAY_MS)) {
+                lines.push(`${describeItems(waiting)} waiting to send.`);
+                if (waiting.some(item => savedShift(item.shift)?.end)) {
+                    lines.push('The card and map will appear once everything has been sent.');
+                }
+            }
+            if (refused.length) {
+                lines.push(`The server refused ${describeItems(refused)} (${refusedItems.get(refused[0].id)}).`,
+                    'Still kept on this phone, and tried again when the app reopens.');
+            }
+            const text = lines.join(' ');
+            if (sendNote.textContent !== text) sendNote.textContent = text;
+        }
+
+        function sendSoon() {
+            showSendStatus();
+            setTimeout(showSendStatus, SEND_NOTE_DELAY_MS);
+            sendWaiting().then(showSendStatus);
+        }
+
+        async function catchUp() {
+            showSendStatus();
+            await sendWaiting();
+            showSendStatus();
+            await syncWithServer();
+        }
+
+        document.addEventListener('outbox:signed-out', goToSignIn);
+
+        document.addEventListener('outbox:changed', ({ detail: { item, result } }) => {
+            changes++;
+            showSendStatus();
+            const shift = savedShift(item.shift);
+            if (shift && !shift.end) return;
+            if (result === 'saved' && shift?.id) forgetShiftMap(shift.id);
+            if (finishingShift === item.shift || unsentItems().some(other => other.shift === item.shift)) return;
+            // Everything for a finished shift is sent, so its card and map can appear
+            loadStats();
+            retryMissingMaps();
+        });
         
+        // Finished shifts: the server's, with this phone's own where those haven't all been sent
+        function finishedShifts() {
+            const fromPhone = savedShifts().filter(shift => shift.end);
+            const ids = new Set(fromPhone.map(shift => shift.id));
+            return [
+                ...completedShifts.filter(shift => !ids.has(shift.id)),
+                ...fromPhone.map(shift => ({
+                    start_time: new Date(shift.start).toISOString(),
+                    lead_count: shift.leads.length,
+                    duration: (shift.end - shift.start) / 1000
+                }))
+            ];
+        }
+
+        function finishedToday(shifts = finishedShifts()) {
+            const today = shifts.filter(shift => isToday(shift.start_time));
+            return {
+                leads: today.reduce((sum, shift) => sum + shift.lead_count, 0),
+                seconds: today.reduce((sum, shift) => sum + (shift.duration || 0), 0)
+            };
+        }
+
+        // With no active shift, today's average pace instead of N/A
+        function showTodaysPace() {
+            const today = finishedToday();
+            document.getElementById('current-pace').textContent = today.leads > 0 && today.seconds > 0
+                ? `${(today.leads / (today.seconds / 3600)).toFixed(1)} leads/hr (Today's Avg)`
+                : 'N/A';
+        }
+
+        let statsAsked = 0; // So a slow, older answer can't replace a newer one
+
         async function loadStats() {
+            const asking = ++statsAsked;
+            // These are fully on the server, so once it answers the phone's copies can go
+            const unsent = new Set(waitingItems().map(item => item.shift));
+            const allSent = savedShifts().filter(shift => shift.end
+                && !unsent.has(shift.key) && !hasPendingLocations(shift.key) && finishingShift !== shift.key);
+            const mapsShown = new Map(shownMapVersions);
+
+            let data;
             try {
                 const response = await apiFetch('/api/stats');
-                const data = await response.json();
-                
-                console.log("Stats data:", data);  // Add this line
+                if (!response.ok) throw new Error(`Status ${response.status}`);
+                data = await response.json();
+            } catch (error) {
+                console.warn('Stats not loaded:', error); // Expected without signal
+                return;
+            }
+            if (asking !== statsAsked) return;
+
+            try {
+                allSent.forEach(shift => forgetShift(shift.key));
                 
                 // Update stats display
                 document.getElementById('total-leads').textContent = data.total_leads;
@@ -686,21 +905,10 @@
                 // Improved average time display
                 document.getElementById('avg-time').textContent = formatTimeDisplay(data.avg_time_per_lead);
                 
-                // Totals for shifts completed today
-                const todayShifts = data.shifts.filter(s => isToday(s.start_time));
-                completedTodayLeads = todayShifts.reduce((sum, s) => sum + s.lead_count, 0);
-                completedTodaySeconds = todayShifts.reduce((sum, s) => sum + (s.duration || 0), 0);
+                completedShifts = data.shifts || [];
                 avgLeadsPerShift = data.avg_leads_per_shift;
-                showShiftCards(data.shifts, dailyGoal);
-
-                // When no active shift, show today's average pace instead of N/A
-                if (!activeShiftId && completedTodayLeads > 0 && completedTodaySeconds > 0) {
-                    const paceElement = document.getElementById('current-pace');
-                    if (paceElement) {
-                        const pace = completedTodayLeads / (completedTodaySeconds / 3600);
-                        paceElement.textContent = `${pace.toFixed(1)} leads/hr (Today's Avg)`;
-                    }
-                }
+                showShiftCards(data.shifts, dailyGoal, mapsShown);
+                if (!activeShiftId) showTodaysPace();
 
                 // Create time distribution chart
                 createTimeChart(leadsByLocalHour(data.lead_times));
@@ -717,7 +925,6 @@
                     const efficiencies = data.shifts.map(s => efficiencyOf(s.lead_count, s.duration));
                     bestEfficiency = Math.max(...efficiencies, 1);
                     
-                    completedShifts = data.shifts;
                     refreshDailyFigures();
                     
                     // Generate smart insights
@@ -754,6 +961,8 @@
 
         // Redraws every figure that depends on today's total, so they always agree.
         function refreshDailyFigures(shiftLeads = leads.length, shiftSeconds = seconds) {
+            const finished = finishedShifts();
+            const { leads: completedTodayLeads, seconds: completedTodaySeconds } = finishedToday(finished);
             const todayLeads = completedTodayLeads + shiftLeads;
             const shiftRunning = shiftSeconds > 0;
 
@@ -767,7 +976,7 @@
                 best_efficiency: bestEfficiency
             });
 
-            const streak = calculateStreakData(completedShifts, shiftLeads > 0);
+            const streak = calculateStreakData(finished, shiftLeads > 0);
             document.getElementById('current-streak').textContent = streak.currentStreak;
             document.getElementById('best-streak').textContent = streak.bestStreak;
 
@@ -789,6 +998,7 @@
         // Draws a chart. On phones the toolbar and axis titles go, zooming is off so swipes
         // scroll the page, and phoneLayout can shorten labels to fit.
         function drawChart(id, data, layout, phoneLayout = {}) {
+            if (!window.Plotly) return; // It didn't download, which mustn't stop leads being logged
             if (!onPhone()) {
                 Plotly.newPlot(id, data, layout, { responsive: true });
                 return;
@@ -938,38 +1148,6 @@
             }
         }
         
-        // Add after the shift functions
-        async function checkActiveShift() {
-            try {
-                const response = await apiFetch('/api/shift/active');
-                const data = await response.json();
-                
-                if (data.active_shift) {
-                    activeShiftId = data.active_shift.id;
-                    seconds = data.active_shift.elapsed_seconds || 0;
-                    
-                    // Update UI to reflect active shift
-                    startShiftBtn.style.display = 'none';
-                    endShiftBtn.style.display = 'block';
-                    logLeadBtn.disabled = false;
-                    
-                    // Start timer
-                    startTimer();
-                    updateTimerDisplay();
-                    
-                    // Load any existing leads for this shift
-                    if (data.active_shift.leads) {
-                        leads = data.active_shift.leads;
-                        leadCount.textContent = leads.length;
-                        updateCurrentPace();
-                        refreshDailyFigures();
-                    }
-                }
-            } catch (error) {
-                console.error("Error checking for active shift:", error);
-            }
-        }
-
         // Add to your script section
         function createCalendarHeatmap(shifts) {
             // Group by date and count leads
@@ -1031,6 +1209,7 @@
             document.getElementById('goal-progress-bar').style.width = `${percentage}%`;
             document.getElementById('goal-progress-bar').textContent = `${todayLeads}/${dailyGoal}`;
             
+            if (!window.Plotly) return; // As in drawChart
             // Create gauge chart
             const gaugeData = [{
                 type: "indicator",
@@ -1115,78 +1294,7 @@
         endShiftBtn.addEventListener('click', endShift);
         logLeadBtn.addEventListener('click', logLead);
         
-        // filepath: /Users/kingston/repos/sales_tracker/templates/index.html
-        // Modify the Init section at the end of your script
-        // Init
-        document.addEventListener('DOMContentLoaded', function() {
-            checkActiveShift();
-            loadStats();
-        });
-
-        let shiftUpdateInterval = null;
         const dailyGoal = 15; // Your defined daily goal
-
-        // Function to fetch active shift data and update relevant UI elements
-        async function updateActiveShiftDisplay() {
-            try {
-                const response = await apiFetch('/api/shift/active'); // Endpoint for active shift data
-
-                // Check if shift is active
-                if (!response.ok || response.status === 404) {
-                    // No active shift or error fetching
-                    if (shiftUpdateInterval) {
-                        clearInterval(shiftUpdateInterval); // Stop interval if running
-                        shiftUpdateInterval = null;
-                        console.log("Active shift ended or not found. Stopping updates.");
-                    }
-                    
-                    // Don't reset displays to empty - just stop updating them
-                    // Instead, we'll load the stats to show historical/cumulative data
-                    loadStats(); // Load stats to show historical data instead
-                    return;
-                }
-
-                const data = await response.json();
-                const shiftData = data.active_shift;
-
-                if (shiftData) {
-                    const currentLeads = shiftData.leads.length;
-                    const elapsedSeconds = shiftData.elapsed_seconds;
-
-                    // Update the daily progress bar and gauges
-                    refreshDailyFigures(currentLeads, elapsedSeconds);
-
-                    // Update the Current Pace Display
-                    updatePaceDisplay(currentLeads, elapsedSeconds);
-
-                    // Start the interval ONLY if it's not already running
-                    if (!shiftUpdateInterval) {
-                         shiftUpdateInterval = setInterval(updateActiveShiftDisplay, 30000); 
-                         console.log("Active shift detected. Starting periodic updates.");
-                    }
-                } else {
-                     // Response OK, but no active shift data in JSON
-                     if (shiftUpdateInterval) {
-                        clearInterval(shiftUpdateInterval);
-                        shiftUpdateInterval = null;
-                    }
-                    console.log("API OK, but no active shift data found.");
-                    
-                    // Don't reset displays to empty - load historical data instead
-                    loadStats();
-                }
-
-            } catch (error) {
-                console.error('Error fetching or processing active shift data:', error);
-                if (shiftUpdateInterval) {
-                    clearInterval(shiftUpdateInterval); // Stop updates on error
-                    shiftUpdateInterval = null;
-                }
-                
-                // Don't show error state, fallback to stats instead
-                loadStats();
-            }
-        }
 
         // Helper function to update the daily goal progress UI elements
         function updateDailyGoalProgress(currentLeads) {
@@ -1229,45 +1337,41 @@
             paceElement.textContent = paceText;
         }
 
-        // --- Integration ---
+        document.getElementById('anyway-confirm-btn').addEventListener('click', () => {
+            document.getElementById('anyway-dialog').close('anyway');
+        });
+        document.getElementById('anyway-cancel-btn').addEventListener('click', () => {
+            document.getElementById('anyway-dialog').close();
+        });
 
-        // 1. Initial Call on Page Load:
+        // iPhones can't send in the background, so it all happens while the app is open
+        function onReturn() {
+            if (timedFrom !== null) tick();
+            catchUp();
+        }
+        window.addEventListener('online', onReturn);
+        window.addEventListener('offline', showSendStatus);
+        window.addEventListener('pageshow', event => { if (event.persisted) onReturn(); });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') onReturn();
+        });
+        // Another tab changed what's saved
+        window.addEventListener('storage', () => {
+            changes++;
+            showShift();
+            showSendStatus();
+        });
+
         document.addEventListener('DOMContentLoaded', () => {
-            // ... other initializations like fetchStats(), checkActiveShift() etc...
-
-            // Initial setup of displays (optional, sets them to 0/N/A)
-            updateDailyGoalProgress(0); // Set initial progress display
-            updatePaceDisplay(0, 0);    // Set initial pace display
-
-            // Start checking for an active shift and begin updates if found
-            updateActiveShiftDisplay();
-        });
-
-        // 2. Clear Interval on Page Unload:
-        window.addEventListener('beforeunload', () => {
-            if (shiftUpdateInterval) {
-                clearInterval(shiftUpdateInterval);
-            }
-        });
-
-        // ... rest of your script ...
-        
-        // Add at the end of your script section, replacing your existing DOMContentLoaded handler
-        document.addEventListener('DOMContentLoaded', function() {
-            // First check for active shift
-            checkActiveShift();
-            
-            // Then load stats (which updates the daily progress if no active shift)
-            loadStats();
-            
-            // Make an initial call to update the display (even if no active shift)
+            // From the phone first, so the buttons don't wait for the server
+            showShift();
             updateDailyGoalProgress(0);
             updatePaceDisplay(0, 0);
-            
-            // Start checking for active shift updates
-            updateActiveShiftDisplay();
-            
-            console.log("Initialization complete");
+            if (activeShiftId) showFigures();
+
+            loadStats();
+            catchUp();
+            setInterval(catchUp, RETRY_MS);
         });
     </script>
 </body>

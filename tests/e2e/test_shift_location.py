@@ -62,8 +62,11 @@ def test_shift_ends_without_waiting_for_a_location(app, faked, app_url, dialogs)
 
     end_shift(faked)  # No reading ever arrives
 
-    with app.app_context():
-        assert Shift.query.one().end_time is not None
+    def has_ended():
+        with app.app_context():
+            return Shift.query.filter(Shift.end_time.isnot(None)).count() == 1
+
+    wait_for(has_ended)
     faked.clock.run_for(16_000)  # Past the 15-second wait
     assert faked.evaluate("watches.size") == 0
     assert points(app) == []

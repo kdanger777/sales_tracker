@@ -1,6 +1,9 @@
 import pytest
 from playwright.sync_api import expect
 
+from models import Shift
+from tests.e2e.test_lead_location import wait_for
+
 pytestmark = pytest.mark.e2e
 
 PASSWORD = "correct horse battery"
@@ -17,6 +20,8 @@ def test_sign_in_then_expired_session_returns_to_login(app, page, app_url):
     page.locator("#start-shift-btn").click()
     expect(page.locator("#log-lead-btn")).to_be_enabled()
 
+    with app.app_context():
+        wait_for(lambda: Shift.query.count() == 1)  # The start is sent in the background
     app.config["APP_PASSWORD"] = "a different password"
     with page.expect_response("**/api/lead/add") as response:
         page.locator("#log-lead-btn").click()

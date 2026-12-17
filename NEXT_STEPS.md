@@ -1,10 +1,10 @@
 # Next steps
 
-The goal is to use the app on a real phone while out selling. Everything built so far is in `main` and on GitHub, including the shift cards and maps. The app isn't online yet: it has only been used on a phone through the Mac.
+The goal is to use the app on a real phone while out selling. Everything up to the shift cards and maps is in `main` and on GitHub. Working without signal is on the local branch `work-without-signal`, not yet merged or pushed. The app isn't online yet: it has only been used on a phone through the Mac.
 
 ## Plan for next session
 
-Do these in order. The server comes first because real shifts aren't recorded until it's running. If the server isn't ready, start with step 3, which doesn't need it.
+Do these in order. The server comes first because real shifts aren't recorded until it's running. If the server isn't ready, finish step 3, which doesn't need it.
 
 ### 1. Put the app online
 
@@ -14,9 +14,9 @@ This needs you at the server and the phone. Follow [Self-hosting](#self-hosting)
 - a short test shift with two leads saves, and its card shows the right map;
 - the shift is still there after the server restarts.
 
-The Docker image was last tested on 2026-12-11, before the cards and maps, so rebuild it and try it on the Mac first.
+The Docker image was last tested on 2026-12-11, before the cards, maps and working without signal, so rebuild it and try it on the Mac first. Add `.claude/` to `.dockerignore` first, or it's copied into the image.
 
-The test shift stays in the live database, because the app can't delete shifts. Before real use, stop the app, delete `data/sales_tracker.db` and start it again.
+The test shift stays in the live database, because the app can't delete shifts. Before real use, check the phone has nothing waiting to send, then stop the app, delete `data/sales_tracker.db` and start it again.
 
 ### 2. Back up the live database
 
@@ -28,33 +28,20 @@ Do this before relying on the app for real leads. Everything is in one file, `da
 
 ### 3. Keep working when the signal is weak
 
-Today a lead that can't reach the server shows an error and is lost unless it's tapped again. Its location is only requested after the lead has saved. Starting and ending a shift fail too. The aim is that **every tap counts and is never lost or counted twice**, and that a whole shift can be worked without signal.
+Built on 2026-12-16 and tested only on the Mac. The aim is that **every tap counts and is never lost or counted twice**, and that a whole shift can be worked without signal. [Working without signal](#working-without-signal) says how it works.
 
-**Leads, on the phone**
-- Save each tap to the phone's storage first, with the time, the shift and a random ID. Update the counter straight away, then send it.
-- Take the location at the tap, not after the lead has saved, and keep it with the lead.
+**Known gap: a force-quit can lose the last taps made without signal.** The browser writes `localStorage` to disk a moment after the tap. Killing it right after a tap lost the tap in Safari's engine in one of two runs at 0 seconds (none at 1 or 6), and in Chromium at 0 and 1 seconds (none at 6). These were only a few runs. Quitting the browser normally hasn't been tested.
 
-**Starting and ending a shift**
-- If the server can't be reached, don't start or end straight away. Ask first, for example "No signal. Start the shift anyway? It will be sent when you're back online." The choices are "Start anyway" and "Cancel", and the same for ending. With signal, nothing changes.
-- After "Start anyway", the timer runs and leads can be logged as normal. The phone gives the shift its own random ID, because the server hasn't numbered it yet.
-- After "End anyway", the shift ends at the time of the tap. Its card and map appear once everything has been sent, and the page says so instead of showing the loading screen.
-- Keep the start and end locations on the phone as well.
+**Left to do**
+- On the iPhone, opened from the home screen: start a shift, turn on airplane mode, log a lead, swipe the app away at once, then reopen it with signal. If the lead is gone, try IndexedDB with strict durability (untested).
+- On the iPhone, work a whole shift in airplane mode and check its times, count and map.
+- Settle the decisions below.
 
-**Sending**
-- Send in order: the shift's start, then its leads and locations, then its end.
-- Show what is waiting, such as "2 leads waiting to send".
-- Try again when the signal returns, when the app is reopened and every 30 seconds. Give up on a stuck request after about 10 seconds. iPhones can't send in the background, so the app has to be open.
-- Remove something from the phone only once the server confirms it. If the phone has been signed out, keep everything and send it after signing in.
-- Draw the map only after everything for that shift has been sent, because the image is kept for good.
+### To decide
 
-**On the server**
-- Accept the time of each tap. Today the server uses the time the request arrives, which would be wrong for anything sent later.
-- Recognise an ID it has already saved and return the same lead or shift. Otherwise one whose reply was lost would be counted twice. The IDs need a new table, because `create_all()` can't add columns to `lead` or `shift`.
-- Accept a lead that arrives after its shift ended, if it was tapped during the shift. These are refused today.
-- Decide what happens when a shift started without signal reaches the server while another is still running, for example on another device. It must not be thrown away.
-- Delete a shift's saved map when a lead or location arrives late, so it's drawn again.
-
-**Tests:** a whole shift without signal, cancelling the "anyway" message, a reply that gets lost, closing the app with leads waiting, sending after the shift ended, and being signed out. Then try it on the phone in airplane mode.
+- **Two shifts running at once**, when one was started without signal. For now both are kept and each is ended separately. Recommended: keep it so.
+- **Leads tapped after another device ended the shift.** For now the server refuses them and the phone keeps them, marked refused, with no way to save or clear them. Recommended if only one phone is used for selling: extend the shift so they count.
+- **The wait on Start and End.** They check for signal first, so on a bad connection they take up to 10 seconds before asking "anyway?", and leads can't be logged during that wait on End. Recommended: try it on the phone, then shorten it if it's annoying.
 
 ### Decided on 2026-12-14
 
@@ -87,8 +74,9 @@ Once open, the app stays open when the signal drops. But it can't be opened or r
 
 ### Smaller fixes
 
-- **A refused start looks like it worked.** If a shift is already running on another device, the page starts its timer anyway and leads then fail to save until it's reloaded. `startShift()` in `templates/index.html` doesn't check the server's reply. Fix this with step 3.
-- **The page is heavy on a weak signal.** It downloads about 1 MB of Plotly from another company's server before showing anything. Load it after the buttons work, from a fixed version kept in `static/vendor/`, and keep Bootstrap there too.
+- **The page is heavy on a weak signal.** It downloads about 1 MB of Plotly from another company's server before showing anything. Load it after the buttons work, from a fixed version kept in `static/vendor/`, and keep Bootstrap there too. It also slows the browser tests, which download it every time.
+- **Signing out without signal leaves the app**, which can't open again until the signal returns.
+- **Refused items are only tried again when the page loads**, not when the app returns from the background, although the message says "when the app reopens".
 
 ## Self-hosting
 
@@ -135,11 +123,25 @@ Changing `APP_PASSWORD` signs every device out.
 
 Tested on 2026-12-11: it refuses to start without the password and key, the login works, leads save, and they survive restarts and a fresh container on the same storage, including root-owned storage.
 
+## Working without signal
+
+`static/js/outbox.js` keeps the queue and sends it. The buttons are in `templates/index.html`.
+
+- A tap is written to `localStorage` with its time and a random ID before anything is sent. It's removed only when the app's own server confirms it, so a proxy's or Wi-Fi sign-in page doesn't count.
+- Each shift goes in order: start, leads and locations, end. It retries on signal, on reopening and every 30 seconds, and gives up on a request after 10 seconds.
+- Start and End ask the server before doing anything. Without an answer they ask "anyway?", so Cancel has sent nothing.
+- The IDs are in `shift_client_id` and `lead_client_id`. A repeated ID returns the saved shift or lead.
+- The earliest end stands, but never before the shift's last lead.
+- Anything that changes a finished shift's path deletes its map. A map drawn from an older path is refused, using the path's `revision`.
+- Times come from the phone's clock.
+- Safari and the home-screen app each have their own queue, so always use the home-screen app.
+- Code from before 2026-12-16 can read the newer database, but don't run its `seed_data.py` on one: it doesn't clear the ID tables, and SQLite reuses the numbers.
+
 ## Locations
 
-The lead or shift is saved first, and its location follows, so a tap is never held up. Locations are in `lead_location` and `shift_location`: latitude, longitude, accuracy in metres, and when the phone took the reading.
+The reading starts at the tap and is queued after it, so a tap is never held up. Closing the app before the reading arrives saves the lead without a location. Locations are in `lead_location` and `shift_location`: latitude, longitude, accuracy in metres, and when the phone took the reading.
 
-- Only a reading taken at most 10 seconds before the tap is used, so a lead is never placed at an earlier door. The page checks each reading's own time because iOS Safari hands back old cached readings even when asked not to (seen on an iPhone on 2026-12-11).
+- Only a reading taken from 10 seconds before the tap to 15 seconds after is used, so a lead is never placed at another door, even if the phone was locked meanwhile. The page checks each reading's own time because iOS Safari hands back old cached readings even when asked not to (seen on an iPhone on 2026-12-11).
 - If no reading arrives within 15 seconds, or location is off, the lead or shift simply has no location.
 - The permission prompt appears when a shift starts. A shift restored after reloading the page doesn't take a new start point.
 - These are separate tables because `create_all()` adds new tables to an existing database but never adds columns, and there are no migrations.
@@ -208,9 +210,13 @@ It refuses to run without `LOCAL_DEV=1`, so it can't wipe the live database by a
 ## Running the tests
 
 ```bash
-pytest                  # everything, about 6 minutes
-pytest -m "not e2e"     # skip the browser tests, about 10 seconds
+pytest                  # everything, about 10 minutes
+pytest -m "not e2e"     # skip the browser tests, about 20 seconds
 ```
+
+Run one suite at a time, and use `caffeinate -i pytest` so the Mac doesn't sleep partway through.
+
+In Playwright's WebKit (`--browser webkit`), tests that use CDP can't run, and location tests fail because its timestamps are in microseconds. Neither is a bug in the app.
 
 ## Running the app
 

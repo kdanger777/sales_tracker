@@ -65,6 +65,21 @@ class ShiftMap(db.Model):
     version = db.Column(db.BigInteger, nullable=False)  # When it was saved, in ms. Part of the image's address
 
 
+class ShiftClientId(db.Model):
+    """The random ID a phone gave a shift, so sending it again returns the same shift.
+    A separate table for the same reason as LeadLocation."""
+    __tablename__ = 'shift_client_id'
+    client_id = db.Column(db.String(32), primary_key=True)
+    shift_id = db.Column(db.Integer, db.ForeignKey('shift.id'), unique=True, nullable=False)
+
+
+class LeadClientId(db.Model):
+    """The random ID a phone gave a lead, so sending it again can't count it twice."""
+    __tablename__ = 'lead_client_id'
+    client_id = db.Column(db.String(32), primary_key=True)
+    lead_id = db.Column(db.Integer, db.ForeignKey('lead.id'), unique=True, nullable=False)
+
+
 def ensure_timezone_aware(dt):
     """Make sure a datetime has timezone info, adding UTC if missing."""
     if dt is None:

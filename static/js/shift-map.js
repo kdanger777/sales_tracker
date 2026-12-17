@@ -1,7 +1,7 @@
 // Draws a finished shift's path on OpenStreetMap once and saves it as an image on the server.
 //
 // Only call ensureShiftMap() for a shift the user is looking at. OpenStreetMap forbids
-// fetching map tiles ahead of time. Uses apiFetch() from index.html.
+// fetching map tiles ahead of time. Uses outbox.js, and apiFetch() from index.html.
 
 const MAP_WIDTH = 600;   // Twice the size it's shown at, so it's sharp on a phone
 const MAP_HEIGHT = 424;
@@ -116,26 +116,35 @@ async function drawShiftMap(points) {
         blob => (blob ? resolve(blob) : reject(new Error('Map image could not be made'))), 'image/jpeg', 0.85));
 }
 
-// Locations still being read or sent, by shift. A map is saved for good, so it waits for them.
+// Locations still being read, by the shift's key on this phone. A map is saved for good, so it
+// waits for them, and then for everything to be sent.
 const pendingLocations = new Map();
 
-function trackLocation(shiftId, sending) {
-    if (!pendingLocations.has(shiftId)) pendingLocations.set(shiftId, new Set());
-    pendingLocations.get(shiftId).add(sending);
-    const done = () => pendingLocations.get(shiftId).delete(sending);
-    sending.then(done, done);
+function trackLocation(shiftKey, reading) {
+    if (!pendingLocations.has(shiftKey)) pendingLocations.set(shiftKey, new Set());
+    pendingLocations.get(shiftKey).add(reading);
+    const done = () => pendingLocations.get(shiftKey).delete(reading);
+    reading.then(done, done);
 }
 
-const locationsSettled = shiftId => Promise.allSettled([...(pendingLocations.get(shiftId) || [])]);
+const locationsSettled = shiftKey => Promise.allSettled([...(pendingLocations.get(shiftKey) || [])]);
+const allLocationsSettled = () => Promise.all([...pendingLocations.keys()].map(locationsSettled));
+const hasPendingLocations = shiftKey => Boolean(pendingLocations.get(shiftKey)?.size);
+
+class MapWaitingError extends Error {}
 
 async function makeShiftMap(shiftId) {
-    await locationsSettled(shiftId);
+    const shiftKey = savedShifts().find(shift => shift.id === shiftId)?.key ?? String(shiftId);
+    await locationsSettled(shiftKey);
+    await sendWaiting();
+    if (unsentItems().some(item => item.shift === shiftKey)) throw new MapWaitingError('Not everything is sent yet');
+
     const response = await apiFetch(`/api/shift/${shiftId}/path`);
     if (!response.ok) throw new Error(`Path not loaded: ${response.status}`);
-    const { points } = await response.json();
+    const { points, revision } = await response.json();
     if (points.length === 0) return null;
 
-    const saved = await apiFetch(`/api/shift/${shiftId}/map`, {
+    const saved = await apiFetch(`/api/shift/${shiftId}/map?revision=${revision}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'image/jpeg' },
         body: await drawShiftMap(points)
@@ -145,6 +154,12 @@ async function makeShiftMap(shiftId) {
 }
 
 const shiftMaps = new Map();
+const mapsFinished = new Set();
+
+// For a path that has changed. One still being made is left alone: the server refuses it if it's out of date.
+function forgetShiftMap(shiftId) {
+    if (mapsFinished.delete(shiftId)) shiftMaps.delete(shiftId);
+}
 
 // Resolves with the saved map's version, or null if the shift has no locations. Asking again
 // while a map is being made waits for the same one. After a failure, asking again retries.
@@ -152,7 +167,7 @@ function ensureShiftMap(shiftId) {
     if (!shiftMaps.has(shiftId)) {
         const making = makeShiftMap(shiftId);
         shiftMaps.set(shiftId, making);
-        making.catch(() => shiftMaps.delete(shiftId));
+        making.then(() => mapsFinished.add(shiftId), () => shiftMaps.delete(shiftId));
     }
     return shiftMaps.get(shiftId);
 }

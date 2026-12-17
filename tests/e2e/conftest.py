@@ -85,9 +85,12 @@ def no_browser_errors(request):
     page.on("pageerror", lambda error: errors.append(f"uncaught: {error}"))
 
     expects_401 = request.node.get_closest_marker("expects_401") is not None
+    expects_failures = request.node.get_closest_marker("expects_failed_requests") is not None
 
     def record_console(message):
         if expects_401 and "status of 401" in message.text:
+            return
+        if expects_failures and "Failed to load resource" in message.text:
             return
         if message.type == "error" and not message.text.startswith(KNOWN_CONSOLE_ERROR):
             errors.append(f"console.error: {message.text}")

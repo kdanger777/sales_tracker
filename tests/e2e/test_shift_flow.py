@@ -2,6 +2,7 @@ import pytest
 from playwright.sync_api import expect
 
 from models import Lead, Shift
+from tests.e2e.test_lead_location import wait_for
 
 pytestmark = pytest.mark.e2e
 
@@ -35,7 +36,7 @@ def test_starting_a_shift_enables_logging_and_runs_timer(app, page, app_url):
     expect(page.locator("#end-shift-btn")).to_be_visible()
     expect(page.locator("#timer")).not_to_have_text("00:00:00", timeout=3000)
     with app.app_context():
-        assert Shift.query.filter_by(end_time=None).count() == 1
+        wait_for(lambda: Shift.query.filter_by(end_time=None).count() == 1)
 
 
 def test_logging_a_lead_updates_counter_and_saves(app, page, app_url):
@@ -44,7 +45,7 @@ def test_logging_a_lead_updates_counter_and_saves(app, page, app_url):
     page.locator("#log-lead-btn").click()
 
     expect(page.locator("#lead-count")).to_have_text("1")
-    assert lead_count(app) == 1
+    wait_for(lambda: lead_count(app) == 1)  # Sent in the background
 
 
 def test_double_click_logs_one_lead(app, page, app_url):
@@ -54,7 +55,7 @@ def test_double_click_logs_one_lead(app, page, app_url):
     page.wait_for_timeout(300)
 
     expect(page.locator("#lead-count")).to_have_text("1")
-    assert lead_count(app) == 1
+    wait_for(lambda: lead_count(app) == 1)  # Sent in the background
 
 
 def test_slow_double_click_logs_one_lead(app, page, app_url):
@@ -68,7 +69,7 @@ def test_slow_double_click_logs_one_lead(app, page, app_url):
     page.wait_for_timeout(300)
 
     expect(page.locator("#lead-count")).to_have_text("1")
-    assert lead_count(app) == 1
+    wait_for(lambda: lead_count(app) == 1)  # Sent in the background
 
 
 def test_separate_clicks_log_separate_leads(app, page, app_url):
@@ -81,7 +82,7 @@ def test_separate_clicks_log_separate_leads(app, page, app_url):
     button.click()
 
     expect(page.locator("#lead-count")).to_have_text("2")
-    assert lead_count(app) == 2
+    wait_for(lambda: lead_count(app) == 2)
 
 
 def test_ending_a_shift_reports_leads_and_resets(app, page, app_url, dialogs):
@@ -117,6 +118,7 @@ def test_starting_again_clears_the_ended_message(page, app_url):
 @pytest.mark.parametrize("gap_ms", [0, 50, 160, 400])
 def test_double_tap_on_end_does_not_start_a_new_shift(app, page, app_url, dialogs, gap_ms):
     start_shift(page, app_url)
+    expect(page.locator("#end-shift-btn")).to_be_enabled()  # It's off briefly after starting
     box = page.locator("#end-shift-btn").bounding_box()
     spot = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
@@ -124,11 +126,30 @@ def test_double_tap_on_end_does_not_start_a_new_shift(app, page, app_url, dialog
     page.wait_for_timeout(gap_ms)
     page.mouse.click(*spot)  # By now Start Shift may be under the finger
 
+    expect(page.locator("#start-shift-btn")).to_be_visible()  # Ending checks for signal first
     expect(page.locator("#start-shift-btn")).to_be_enabled()
     with app.app_context():
         assert Shift.query.count() == 1
         assert Shift.query.one().end_time is not None
     assert dialogs == []
+
+
+@pytest.mark.parametrize("gap_ms", [0, 50, 160, 400])
+def test_double_tap_on_start_does_not_end_the_shift(app, page, app_url, gap_ms):
+    page.goto(app_url)
+    page.wait_for_load_state("networkidle")
+    box = page.locator("#start-shift-btn").bounding_box()
+    spot = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+    page.mouse.click(*spot)
+    page.wait_for_timeout(gap_ms)
+    page.mouse.click(*spot)  # By now End Shift may be under the finger
+
+    page.wait_for_timeout(1500)
+    expect(page.locator("#end-shift-btn")).to_be_enabled()
+    with app.app_context():
+        assert Shift.query.count() == 1
+        assert Shift.query.one().end_time is None
 
 
 def test_next_shift_can_be_ended_while_stats_are_still_loading(page, app_url):
