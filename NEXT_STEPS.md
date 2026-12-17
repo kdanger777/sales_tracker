@@ -4,7 +4,7 @@ The goal is to use the app on a real phone while out selling. One person uses it
 
 ## Start here next session
 
-1. **Be on the branch `work-without-signal`.** The new work, this plan and `CLAUDE.md` exist only there, and only on this Mac, until step 1 is finished.
+1. **Switch to the branch `work-without-signal` before changing anything, including this file.** This plan and `CLAUDE.md` are on `main` too, but the code they describe is only on that branch until step 1 is finished. Editing on both is what would cause conflicts.
 2. **Do [step 1](#1-check-the-branch-on-the-phone-then-merge-it) together.** It takes the Mac and the iPhone, and about 20 minutes. Claude gives one check at a time, you say what happened, and Claude records it.
 3. **If the phone isn't to hand,** do the first two items of step 2 on the same branch. They only need the Mac, with Docker Desktop open.
 
@@ -15,8 +15,8 @@ As of 2026-12-16:
 | Part | State | Where |
 | --- | --- | --- |
 | Shifts, leads, cards, maps, insights, login | Done, checked on an iPhone | `main`, on GitHub |
-| Working without signal | Built, tested only on the Mac | `work-without-signal`, local only |
-| One device per shift | Built, tested only on the Mac | `work-without-signal`, local only |
+| Working without signal | Built, tested only on the Mac | `work-without-signal` on GitHub, not merged |
+| One device per shift | Built, tested only on the Mac | `work-without-signal` on GitHub, not merged |
 | Docker image | Last tested 2026-12-11, so out of date | |
 | Server | Not set up | |
 | Backups | Not set up | |
@@ -78,7 +78,7 @@ For airplane mode, turn Wi-Fi off too. Turn it on only once the app is open, bec
 
 - [ ] End any shift, check nothing is waiting to send, then press Ctrl-C in both terminals.
 - [ ] Record the results here and in "Where things are", and commit. If code changed, repeat the checks it affects and run all the tests first.
-- [ ] Ask before pushing, then merge and push: `git switch main && git merge --ff-only work-without-signal && git push origin main`. Afterwards, remove item 1 of "Start here next session" and point it at step 2.
+- [ ] Ask before pushing, then merge and push: `git switch main && git merge --ff-only work-without-signal && git push origin main`. If `--ff-only` refuses, `main` has moved: merge it into the branch, run the tests, then try again. Afterwards, remove item 1 of "Start here next session" and point it at step 2.
 
 The server will have a different address, so it needs its own home-screen icon. Delete this test one then.
 
