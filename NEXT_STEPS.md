@@ -1,54 +1,77 @@
 # Next steps
 
-The goal is to use the app on a real phone while out selling. Everything up to the shift cards and maps is in `main` and on GitHub. Working without signal is on the local branch `work-without-signal`, not yet merged or pushed. The app isn't online yet: it has only been used on a phone through the Mac.
+The goal is to use the app on a real phone while out selling. One person uses it.
 
-## Plan for next session
+## Where things are
 
-Do these in order. The server comes first because real shifts aren't recorded until it's running. If the server isn't ready, finish step 3, which doesn't need it.
+As of 2026-12-16:
 
-### 1. Put the app online
+| Part | State | Where |
+| --- | --- | --- |
+| Shifts, leads, cards, maps, insights, login | Done, checked on an iPhone | `main`, on GitHub |
+| Working without signal | Built, tested only on the Mac | `work-without-signal`, local only |
+| One device per shift | Built, tested only on the Mac | `work-without-signal`, local only |
+| Docker image | Last tested 2026-12-11, so out of date | |
+| Server | Not set up | |
+| Backups | Not set up | |
 
-This needs you at the server and the phone. Follow [Self-hosting](#self-hosting), then check on the phone, **with Wi-Fi off**:
+**Known gap: a force-quit can lose the last taps made without signal.** The browser writes `localStorage` to disk a moment after the tap. In a few runs, killing the browser right after a tap lost it in Safari's engine at 0 seconds once in two tries (never at 1 or 6), and in Chromium at 0 and 1 seconds (not at 6). Quitting normally hasn't been tested.
 
-- the address opens over HTTPS and the password works;
-- a short test shift with two leads saves, and its card shows the right map;
-- the shift is still there after the server restarts.
+The same delay applies to a new install's device ID. In Chromium, force-quitting right after the very first Start on a new install left the phone seeing its shift as another device's, where "End it from here" is the way out. An install opened 8 seconds earlier got its shift back, as did Safari's engine both times.
 
-The Docker image was last tested on 2026-12-11, before the cards, maps and working without signal, so rebuild it and try it on the Mac first. Add `.claude/` to `.dockerignore` first, or it's copied into the image.
+## Plan
 
-The test shift stays in the live database, because the app can't delete shifts. Before real use, check the phone has nothing waiting to send, then stop the app, delete `data/sales_tracker.db` and start it again.
+Do these in order.
 
-### 2. Back up the live database
+### 1. Check the branch on the phone, then merge it
+
+This can be done through the Mac, before there is a server. Open the app from the home screen.
+
+- [ ] Start a shift, turn on airplane mode, log a lead, swipe the app away at once, then reopen it with signal. If the lead is gone, fix that first: IndexedDB with strict durability is the likely way, untested.
+- [ ] Work a short shift in airplane mode, from start to end, and check its times, count and map.
+- [ ] With a shift running on the phone, open the app on the Mac. It should only say that a shift is running on another device.
+- [ ] On a bad connection, see whether the wait on Start and End is annoying ([to decide](#to-decide)).
+- [ ] Merge `work-without-signal` into `main` and push. The server installs from GitHub.
+
+### 2. Put the app online
+
+- [ ] Add `.claude/` to `.dockerignore`, or it's copied into the image.
+- [ ] Rebuild the image and try it on the Mac.
+- [ ] At the server, follow [Self-hosting](#self-hosting).
+- [ ] On the phone, **with Wi-Fi off**: the address opens over HTTPS and the password works.
+- [ ] A short test shift with two leads saves, its card shows the right map, and it's still there after the server restarts.
+- [ ] Run the [phone tests for opening without signal](#on-hold-should-the-app-open-with-no-signal).
+- [ ] Before real use, remove the test shifts, because the app can't delete them: check the phone has nothing waiting to send, stop the app, delete `data/sales_tracker.db` and start it again.
+
+### 3. Back up the live database
 
 Do this before relying on the app for real leads. Everything is in one file, `data/sales_tracker.db`, including the saved maps.
 
-- Make a copy every night with SQLite's own backup feature. Copying the file directly while the app is writing can give a broken copy.
-- Keep the last 14 copies on the server, and a second copy on the Mac, sent over Tailscale. A copy on the same disk is lost with it. The Mac may be asleep at night, so it should catch up when it wakes.
-- Restore one into a separate folder, start the app on it, and check the shifts and maps are there. It isn't done until this works.
+- [ ] Make a copy every night with SQLite's own backup feature. Copying the file directly while the app is writing can give a broken copy.
+- [ ] Keep the last 14 copies on the server, and a second copy on the Mac, sent over Tailscale. A copy on the same disk is lost with it. The Mac sleeps when idle, so it should catch up when it wakes.
+- [ ] Restore one into a separate folder, start the app on it, and check the shifts and maps are there. It isn't done until this works.
 
-### 3. Keep working when the signal is weak
+### 4. Smaller fixes
 
-Built on 2026-12-16 and tested only on the Mac. The aim is that **every tap counts and is never lost or counted twice**, and that a whole shift can be worked without signal. [Working without signal](#working-without-signal) says how it works.
+- [ ] **The page is heavy on a weak signal.** It downloads about 1 MB of Plotly (3.5 MB unpacked) from another company's server before showing anything. Load it after the buttons work, from a fixed version kept in `static/vendor/`, and keep Bootstrap there too. The browser tests would stop downloading it every time.
+- [ ] **Signing out without signal leaves the app**, which can't open again until the signal returns.
+- [ ] **Refused items are only tried again when the page loads**, though the message says "when the app reopens". They also can't be cleared.
+- [ ] **`static/js/main.js` is unused.** Delete it.
 
-**Known gap: a force-quit can lose the last taps made without signal.** The browser writes `localStorage` to disk a moment after the tap. Killing it right after a tap lost the tap in Safari's engine in one of two runs at 0 seconds (none at 1 or 6), and in Chromium at 0 and 1 seconds (none at 6). These were only a few runs. Quitting the browser normally hasn't been tested.
+## To decide
 
-**Left to do**
-- On the iPhone, opened from the home screen: start a shift, turn on airplane mode, log a lead, swipe the app away at once, then reopen it with signal. If the lead is gone, try IndexedDB with strict durability (untested).
-- On the iPhone, work a whole shift in airplane mode and check its times, count and map.
-- Settle the decisions below.
+- **The wait on Start and End.** They check for signal first, so on a bad connection they take up to 10 seconds before asking "anyway?", and leads can't be logged during that wait on End. Recommended: judge it on the phone, then shorten it if it's annoying.
 
-### To decide
+## Decided
 
-- **Two shifts running at once**, when one was started without signal. For now both are kept and each is ended separately. Recommended: keep it so.
-- **Leads tapped after another device ended the shift.** For now the server refuses them and the phone keeps them, marked refused, with no way to save or clear them. Recommended if only one phone is used for selling: extend the shift so they count.
-- **The wait on Start and End.** They check for signal first, so on a bad connection they take up to 10 seconds before asking "anyway?", and leads can't be logged during that wait on End. Recommended: try it on the phone, then shorten it if it's annoying.
+| Date | Decision |
+| --- | --- |
+| 2026-12-14 | The second backup copy goes on the Mac |
+| 2026-12-14 | Starting and ending a shift work without signal, after an "are you sure" message |
+| 2026-12-16 | One person uses the app. Several would need accounts, so plan those before adding anyone |
+| 2026-12-16 | A shift works only on the [device that started it](#one-device-per-shift) |
 
-### Decided on 2026-12-14
-
-- The second backup copy goes on the Mac.
-- Starting and ending a shift work without signal, after an "are you sure" message.
-
-### On hold: should the app open with no signal?
+## On hold: should the app open with no signal?
 
 Once open, the app stays open when the signal drops. But it can't be opened or reloaded without signal, and an iPhone may drop it from memory after a while in the background and reload it on return. Making it open means storing the whole page on the phone. These tests decide whether that's worth building.
 
@@ -70,13 +93,7 @@ Once open, the app stays open when the signal drops. But it can't be opened or r
 | 3. Other apps | Use the camera, maps and messages for 10 minutes | |
 | 4. Real shifts | Over three shifts, count the times the app wouldn't open when it was needed | |
 
-**Build it if** test 1, 2 or 3 fails, or test 4 counts even one. **Otherwise drop it.** Tests 1 to 3 don't need step 3, so run them first: if one fails, plan this together with step 3.
-
-### Smaller fixes
-
-- **The page is heavy on a weak signal.** It downloads about 1 MB of Plotly from another company's server before showing anything. Load it after the buttons work, from a fixed version kept in `static/vendor/`, and keep Bootstrap there too. It also slows the browser tests, which download it every time.
-- **Signing out without signal leaves the app**, which can't open again until the signal returns.
-- **Refused items are only tried again when the page loads**, not when the app returns from the background, although the message says "when the app reopens".
+**Build it if** test 1, 2 or 3 fails, or test 4 counts even one. **Otherwise drop it.**
 
 ## Self-hosting
 
@@ -131,11 +148,23 @@ Tested on 2026-12-11: it refuses to start without the password and key, the logi
 - Each shift goes in order: start, leads and locations, end. It retries on signal, on reopening and every 30 seconds, and gives up on a request after 10 seconds.
 - Start and End ask the server before doing anything. Without an answer they ask "anyway?", so Cancel has sent nothing.
 - The IDs are in `shift_client_id` and `lead_client_id`. A repeated ID returns the saved shift or lead.
-- The earliest end stands, but never before the shift's last lead.
+- An end is never before the shift's last lead.
 - Anything that changes a finished shift's path deletes its map. A map drawn from an older path is refused, using the path's `revision`.
 - Times come from the phone's clock.
 - Safari and the home-screen app each have their own queue, so always use the home-screen app.
 - Code from before 2026-12-16 can read the newer database, but don't run its `seed_data.py` on one: it doesn't clear the ID tables, and SQLite reuses the numbers.
+
+## One device per shift
+
+A shift belongs to the device that started it, not to the login, which can end mid-shift.
+
+- Each browser makes a random device ID on its first visit, and every shift ID it makes begins with it. Working a shift takes that shift ID, never the server's number, and the server only gives the ID back to that device. That is also how a device recovers a shift whose saved copy it lost.
+- Other devices see that a shift is running. With signal they can't start another. Without signal they can, and both shifts are kept, each on its own device.
+- Their one action is "End it from here", for a lost or flat phone. It needs signal.
+- The starting device has the final word. Its end replaces one from elsewhere, and a lead tapped after that end moves the end to the lead. Once it hears of that end, within 30 seconds with signal, it closes the shift.
+- Safari, the home-screen app and each browser are separate devices. Clearing a browser's storage or removing the home-screen app makes a new one, which can only end the old one's shift.
+- The active shift from `seed_data.py` has no device, so every browser shows it as another device's. End it from there to start your own.
+- This stops mistakes, not intruders: anyone with the password can still end a shift.
 
 ## Locations
 

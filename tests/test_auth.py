@@ -146,7 +146,7 @@ def test_seeding_refuses_to_touch_the_live_database(online_env):
     app = create_app()
     client = app.test_client()
     client.post("/login", data={"password": PASSWORD}, base_url="https://localhost")
-    client.post("/api/shift/start", base_url="https://localhost")
+    client.post("/api/shift/start", json={"client_id": "f" * 32}, base_url="https://localhost")
 
     with pytest.raises(SystemExit, match="Not seeding"):
         seed_data(app)

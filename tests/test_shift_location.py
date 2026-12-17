@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import inspect, text
 
 from models import ShiftLocation, db
+from tests.conftest import shift_key
 
 # 2026-01-15 09:05:00 UTC, as the phone sends it: milliseconds since 1970
 CAPTURED_MS = 1768467900000
@@ -19,7 +20,7 @@ def shift_id(make_shift):
 
 
 def post_location(client, shift_id, body):
-    return client.post(f"/api/shift/{shift_id}/location", json=body)
+    return client.post(f"/api/shift/{shift_key(shift_id)}/location", json=body)
 
 
 def stored(app):
@@ -92,7 +93,7 @@ def test_body_that_is_not_an_object_is_refused(client, shift_id):
 def test_requires_sign_in_when_password_is_set(app, shift_id):
     app.config["APP_PASSWORD"] = "a-long-test-password"
 
-    assert app.test_client().post(f"/api/shift/{shift_id}/location", json=VALID).status_code == 401
+    assert app.test_client().post(f"/api/shift/{shift_key(shift_id)}/location", json=VALID).status_code == 401
     assert stored(app) == []
 
 

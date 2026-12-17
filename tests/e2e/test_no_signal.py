@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytest
 from playwright.sync_api import expect
 
-from models import Lead, LeadLocation, Shift, ShiftLocation, ShiftMap, db
+from models import Lead, LeadClientId, LeadLocation, Shift, ShiftLocation, ShiftMap, db
 from tests.e2e.test_dashboard import phone
 from tests.e2e.test_lead_location import faked, located, log_lead  # noqa: F401  (fixtures)
 
@@ -378,78 +378,19 @@ def test_reopening_with_an_ended_shift_waiting_does_not_bring_it_back(app, page,
     expect(page.locator("#end-shift-btn")).to_be_hidden()
 
 
-# Other devices
-
-
-def test_refused_start_shows_the_shift_that_is_running(app, page, app_url, make_shift, recent_start, dialogs):
-    open_app(page, app_url)
-    make_shift(start=recent_start, hours=None, lead_minutes=[5, 10])  # On another device
-
-    page.locator("#start-shift-btn").click()
-
-    expect(page.locator("#shift-note")).to_contain_text("already running")
-    expect(page.locator("#lead-count")).to_have_text("2")
-    log_lead(page, 3)
-    eventually(page, lambda: counts(app) == (1, 3, 0))
-    assert dialogs == []
-
-
-def test_start_without_signal_is_kept_beside_another_running_shift(app, page, app_url, make_shift, recent_start):
-    open_app(page, app_url)
-    make_shift(start=recent_start, hours=None, lead_minutes=[5])
-    signal_lost(page)
-    start_anyway(page)
-    log_lead(page, 1)
-
-    signal_back(page)
-
-    eventually(page, lambda: counts(app) == (2, 2, 0))
-    expect(page.locator("#lead-count")).to_have_text("1")
-    page.locator("#end-shift-btn").click()
-    eventually(page, lambda: counts(app)[2] == 1)
-    expect(page.locator("#end-shift-btn")).to_be_visible()  # The other one is still running
-    expect(page.locator("#lead-count")).to_have_text("1")
-
-
-def test_shift_ended_on_another_device_closes_here(app, page, app_url):
-    start_online(app, page, app_url)
-    with app.app_context():
-        Shift.query.one().end_time = now()
-        db.session.commit()
-
-    page.evaluate("catchUp()")
-
-    expect(page.locator("#shift-note")).to_have_text("This shift was ended on another device.")
-    expect(page.locator("#log-lead-btn")).to_be_disabled()
-
-
-def test_lead_tapped_before_another_device_ended_the_shift_counts(app, page, app_url):
-    start_online(app, page, app_url)
-    signal_lost(page)
-    log_lead(page, 1)
-    with app.app_context():
-        Shift.query.one().end_time = now()
-        db.session.commit()
-
-    signal_back(page)
-
-    eventually(page, lambda: counts(app) == (1, 1, 1))
-
-
 def test_refused_lead_is_kept_without_blocking_the_next_shift(app, page, app_url):
     start_online(app, page, app_url)
-    signal_lost(page)
-    with app.app_context():
-        Shift.query.one().end_time = now()
-        db.session.commit()
-    page.wait_for_timeout(50)
+    page.route(
+        "**/api/lead/add",
+        lambda route: route.fulfill(status=400, body='{"error": "Invalid tapped_at"}', content_type="application/json"),
+    )
+
     log_lead(page, 1)
 
-    signal_back(page)
-
     expect(page.locator("#send-note")).to_contain_text("The server refused 1 lead")
-    assert waiting(page) == ["lead"]
-    expect(page.locator("#start-shift-btn")).to_be_visible()
+    page.locator("#end-shift-btn").click()
+    expect(page.locator("#finishing-screen")).to_be_hidden(timeout=10_000)
+    expect(page.locator("#start-shift-btn")).to_be_enabled()
     page.locator("#start-shift-btn").click()
     eventually(page, lambda: counts(app)[0] == 2)
     assert waiting(page) == ["lead"]
@@ -579,9 +520,9 @@ def test_map_is_drawn_again_after_a_late_location(app, located, app_url):  # noq
     with app.app_context():
         LeadLocation.query.delete()
         db.session.commit()
-        lead_id = Lead.query.one().id
+        client_id = LeadClientId.query.one().client_id
     app.test_client().post(
-        f"/api/lead/{lead_id}/location",
+        f"/api/lead/{client_id}/location",
         json={"latitude": 40.72, "longitude": -74.0, "accuracy": 9, "captured_at": 1768467900000},
     )
 

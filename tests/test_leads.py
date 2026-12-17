@@ -1,13 +1,14 @@
 import pytest
 
 from models import Lead, db
+from tests.conftest import shift_key
 
 
 def test_add_lead_saves_notes_against_shift(app, client, make_shift):
     shift_id = make_shift(hours=None)
 
     response = client.post(
-        "/api/lead/add", json={"shift_id": shift_id, "notes": "Interested in demo"}
+        "/api/lead/add", json={"shift_id": shift_key(shift_id), "notes": "Interested in demo"}
     )
 
     assert response.status_code == 200
@@ -20,14 +21,15 @@ def test_add_lead_saves_notes_against_shift(app, client, make_shift):
 def test_notes_default_to_empty(app, client, make_shift):
     shift_id = make_shift(hours=None)
 
-    response = client.post("/api/lead/add", json={"shift_id": shift_id})
+    response = client.post("/api/lead/add", json={"shift_id": shift_key(shift_id)})
 
     with app.app_context():
         assert db.session.get(Lead, response.json["lead_id"]).notes == ""
 
 
-def test_cannot_add_lead_to_ended_shift(app, client, make_shift):
-    shift_id = make_shift(hours=1)
+def test_cannot_add_lead_by_the_shifts_number(app, client, make_shift):
+    """Every device can see the number, so it mustn't let one work another's shift."""
+    shift_id = make_shift(hours=None)
 
     response = client.post("/api/lead/add", json={"shift_id": shift_id})
 

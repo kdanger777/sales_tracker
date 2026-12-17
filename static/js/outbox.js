@@ -2,8 +2,8 @@
 //
 // Two kinds of entry are kept in localStorage, which saves before the tap's handler returns:
 //   outbox:<id>   one thing to send. Each has its own entry, so two tabs can't overwrite each other's.
-//   shift:<key>   a shift as this phone knows it. The key is the random ID the phone gave it, or
-//                 the server's number for a shift from before those IDs existed.
+//   shift:<key>   a shift this phone started. The key is its random ID, which begins with the
+//                 device's own and is what lets this phone, and no other, work the shift.
 // Only a confirmation from the server removes something from the outbox.
 
 const SEND_TIMEOUT_MS = 10000;
@@ -17,8 +17,18 @@ function newId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-// How the server is told which shift: its random ID, or its number
-const shiftRef = key => (key.length === 32 ? key : Number(key));
+// Made on the first visit and kept, so the server can give this device back its own shift if the
+// phone's copy of it is lost. It doesn't depend on the login, which can end mid-shift.
+function deviceId() {
+    let id = localStorage.getItem('device');
+    if (!/^[0-9a-f]{16}$/.test(id || '')) {
+        id = newId().slice(0, 16);
+        localStorage.setItem('device', id);
+    }
+    return id;
+}
+
+const newShiftKey = () => deviceId() + newId().slice(0, 16);
 
 function readStored(prefix) {
     const stored = [];

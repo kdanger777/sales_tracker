@@ -92,7 +92,7 @@ def test_efficiency_shows_todays_rate_without_active_shift(page, app_url, make_s
     expect(page.locator("#efficiency-gauge .number")).to_have_text("4")
 
 
-def test_efficiency_shows_active_shift_rate(page, app_url, make_shift, recent_start):
+def test_efficiency_shows_active_shift_rate(page, app_url, own_device, make_shift, recent_start):
     make_shift(start=recent_start, hours=None, lead_minutes=[5, 10, 15])
 
     page.goto(app_url)
@@ -292,7 +292,7 @@ def test_swiping_over_a_chart_scrolls_the_page(phone_page, chart):
     page.wait_for_function("before => before - scrollY > 50", arg=before, timeout=3000)
 
 
-def test_current_pace_appears_once_and_keeps_its_unit(page, app_url, make_shift, recent_start):
+def test_current_pace_appears_once_and_keeps_its_unit(page, app_url, make_shift, recent_start, own_device):
     make_shift(start=recent_start, hours=None, lead_minutes=[5, 10, 15])
 
     page.goto(app_url)

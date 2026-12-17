@@ -99,6 +99,10 @@
                             <button id="end-shift-btn" class="btn btn-danger" style="display: none;">End Shift</button>
                         </div>
                         <p id="shift-note" class="text-center mt-2 mb-0" role="status"></p>
+                        <div id="other-shift" class="alert alert-warning mt-3 mb-0 text-center" hidden>
+                            <p id="other-shift-text" class="mb-2"></p>
+                            <button id="end-elsewhere-btn" type="button" class="btn btn-outline-danger">End it from here</button>
+                        </div>
                         <p id="send-note" class="text-center small mt-2 mb-0" role="status"></p>
                     </div>
                 </div>
@@ -381,6 +385,7 @@
         const logLeadBtn = document.getElementById('log-lead-btn');
         const shiftNote = document.getElementById('shift-note');
         const sendNote = document.getElementById('send-note');
+        const otherShiftBox = document.getElementById('other-shift');
 
         // Timer functions
         let timedFrom = null;
@@ -449,6 +454,7 @@
             endShiftBtn.style.display = shift ? 'block' : 'none';
             logLeadBtn.disabled = !shift || checkingTap;
             leadCount.textContent = leads.length;
+            otherShiftBox.hidden = Boolean(shift) || otherShifts.length === 0;
             if (!shift) {
                 stopTimer();
                 seconds = 0;
@@ -472,7 +478,7 @@
         // The server's running shifts, or null if it can't be reached or its answer isn't the app's
         async function getRunningShifts() {
             try {
-                const { status, data } = await requestJson('/api/shift/active');
+                const { status, data } = await requestJson('/api/shift/active', { headers: { 'X-Device-Id': deviceId() } });
                 if (status === 401) return { signedOut: true };
                 if (status !== 200 || !data || data.active_shift === undefined) return null;
                 return { shifts: data.active_shifts || [] };
@@ -482,14 +488,12 @@
             }
         }
 
-        const isSameShift = (saved, running) => saved.key === running.client_id || saved.id === running.id;
-
-        // Saves a shift running on the server as this phone's current one
-        function adoptShift(running, saved = null) {
+        // Saves one of this device's shifts as the server has it. Also restores it if the phone lost its copy.
+        function restoreShift(running, saved = null) {
             const onServer = running.leads.map(lead =>
-                ({ id: lead.client_id || String(lead.id), at: Date.parse(lead.timestamp) }));
+                ({ id: lead.client_id, at: Date.parse(lead.timestamp) }));
             const shift = {
-                key: saved ? saved.key : running.client_id || String(running.id),
+                key: running.client_id,
                 id: running.id,
                 start: saved ? saved.start : Date.parse(running.start_time),
                 end: null,
@@ -499,11 +503,61 @@
             saveShift(shift);
         }
 
-        function endedOnThisPhone(running) {
-            return savedShifts().some(shift => shift.end && isSameShift(shift, running));
+        function endedHere(running) {
+            return savedShifts().some(shift => shift.end && shift.key === running.client_id);
         }
 
-        // Catches up with shifts started, ended or added to on other devices
+        // Shifts other devices are running. This one can only look, or end one from here.
+        let otherShifts = [];
+
+        function showOtherShifts(running) {
+            const others = running.filter(shift => !shift.mine);
+            const finished = otherShifts.some(shift => !others.some(other => other.id === shift.id));
+            otherShifts = others;
+            if (others.length) {
+                const [{ start_time, lead_count }] = others;
+                const started = new Date(start_time);
+                const day = isToday(start_time) ? '' : `${cardDate(started, new Date())}, `;
+                document.getElementById('other-shift-text').textContent =
+                    `A shift is running on another device since ${day}${clockTime(started)}, with ${plural(lead_count, 'lead')}.`;
+            }
+            otherShiftBox.hidden = currentShift() !== null || others.length === 0;
+            if (finished) loadStats(); // Its card can appear
+        }
+
+        async function endFromHere() {
+            const other = otherShifts[0];
+            if (checkingTap || !other) return;
+            checkingTap = true;
+            startShiftBtn.disabled = true;
+            try {
+                const confirmed = await askFirst(
+                    "End the other device's shift from here? Only do this if that device can't end it, for example if it's lost or flat.",
+                    'End it from here');
+                if (!confirmed) return;
+                const { status, data } = await requestJson(`/api/shift/${other.id}/end-from-elsewhere`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ confirm: true })
+                });
+                if (status === 401) {
+                    goToSignIn();
+                    return;
+                }
+                if (status !== 200 || data?.shift_id !== other.id) throw new Error(`Status ${status}`);
+                changes++;
+                shiftNote.textContent = "The other device's shift was ended from here.";
+            } catch (error) {
+                console.warn('Not ended from here:', error);
+                shiftNote.textContent = "Couldn't end the other device's shift. Try again when you have signal.";
+            } finally {
+                checkingTap = false;
+                startShiftBtn.disabled = false;
+            }
+            await syncWithServer();
+        }
+
+        // Finds out about other devices' shifts, and whether this one's was ended from elsewhere
         async function syncWithServer() {
             if (checkingTap) return;
             const changesBefore = changes;
@@ -515,21 +569,22 @@
             try {
                 let shift = currentShift();
                 if (shift) {
-                    const running = answer.shifts.find(candidate => isSameShift(shift, candidate));
+                    const running = answer.shifts.find(candidate => candidate.client_id === shift.key);
                     const waiting = waitingItems().filter(item => item.shift === shift.key);
                     if (running) {
-                        adoptShift(running, shift);
+                        restoreShift(running, shift);
                     } else if (!waiting.some(item => item.type === 'start' || !refusedItems.has(item.id))) {
                         saveShift({ ...shift, end: Math.max(Date.now(), shift.start) });
-                        shiftNote.textContent = 'This shift was ended on another device.';
+                        shiftNote.textContent = 'This shift was ended from another device.';
                         loadStats();
                         shift = null;
                     }
                 }
                 if (!shift) {
-                    const other = answer.shifts.find(candidate => !endedOnThisPhone(candidate));
-                    if (other) adoptShift(other);
+                    const own = answer.shifts.find(candidate => candidate.mine && !endedHere(candidate));
+                    if (own) restoreShift(own);
                 }
+                showOtherShifts(answer.shifts);
             } catch (error) {
                 console.warn('Could not save the shift from the server:', error);
                 return;
@@ -541,7 +596,7 @@
 
         const ANYWAY_DELAY_MS = 500; // So the second tap of a double-tap can't confirm
 
-        function askAnyway(question, confirmText) {
+        function askFirst(question, confirmText) {
             const dialog = document.getElementById('anyway-dialog');
             const confirmBtn = document.getElementById('anyway-confirm-btn');
             document.getElementById('anyway-text').textContent = question;
@@ -563,7 +618,7 @@
             const answer = navigator.onLine ? await getRunningShifts() : null;
             shiftNote.textContent = '';
             if (answer) return { go: true, answer };
-            return { go: await askAnyway(question, confirmText), answer: null };
+            return { go: await askFirst(question, confirmText), answer: null };
         }
 
         // End Shift appears where Start Shift was, so it stays off briefly for the same reason as below
@@ -580,15 +635,22 @@
                     "No signal. Start the shift anyway? It will be sent when you're back online.", 'Start anyway');
                 if (!go || currentShift()) return;
 
-                const running = answer?.shifts?.find(candidate => !endedOnThisPhone(candidate));
-                if (running) {
-                    adoptShift(running);
-                    changes++;
-                    shiftNote.textContent = "A shift is already running, so a new one wasn't started. It's shown here.";
-                    return;
+                if (answer?.shifts) {
+                    const own = answer.shifts.find(candidate => candidate.mine && !endedHere(candidate));
+                    if (own) {
+                        restoreShift(own);
+                        changes++;
+                        shiftNote.textContent = "Your shift is already running, so a new one wasn't started.";
+                        return;
+                    }
+                    showOtherShifts(answer.shifts);
+                    if (otherShifts.length) {
+                        shiftNote.textContent = "A new shift wasn't started.";
+                        return;
+                    }
                 }
 
-                const shift = { key: newId(), id: null, start: tappedAt, end: null, leads: [] };
+                const shift = { key: newShiftKey(), id: null, start: tappedAt, end: null, leads: [] };
                 saveShift(shift);
                 try {
                     queueItem('start', shift, '/api/shift/start', { client_id: shift.key, tapped_at: tappedAt });
@@ -636,7 +698,7 @@
 
                 const shiftLeads = leadsOf(shift);
                 const endedAt = Math.max(tappedAt, shift.start, ...shiftLeads.map(lead => lead.at));
-                queueItem('end', shift, '/api/shift/end', { shift_id: shiftRef(shift.key), tapped_at: endedAt });
+                queueItem('end', shift, '/api/shift/end', { shift_id: shift.key, tapped_at: endedAt });
                 ended = { ...shift, end: endedAt, leads: shiftLeads };
                 saveShift(ended);
                 changes++;
@@ -775,7 +837,7 @@
 
             try {
                 queueItem('lead', shift, '/api/lead/add',
-                    { client_id: id, shift_id: shiftRef(shift.key), tapped_at: tappedAt, notes });
+                    { client_id: id, shift_id: shift.key, tapped_at: tappedAt, notes });
             } catch (error) {
                 saveFailed('the lead', error);
                 return;
@@ -1337,6 +1399,7 @@
             paceElement.textContent = paceText;
         }
 
+        document.getElementById('end-elsewhere-btn').addEventListener('click', endFromHere);
         document.getElementById('anyway-confirm-btn').addEventListener('click', () => {
             document.getElementById('anyway-dialog').close('anyway');
         });
@@ -1363,6 +1426,11 @@
         });
 
         document.addEventListener('DOMContentLoaded', () => {
+            try {
+                deviceId(); // Saved now, long before any shift depends on it
+            } catch (error) {
+                console.warn('This device has no ID:', error);
+            }
             // From the phone first, so the buttons don't wait for the server
             showShift();
             updateDailyGoalProgress(0);

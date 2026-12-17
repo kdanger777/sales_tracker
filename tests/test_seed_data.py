@@ -84,15 +84,13 @@ def test_seed_replaces_existing_data(app, make_shift):
 
 def test_seed_removes_old_locations_and_maps(app, make_shift):
     """SQLite reuses ids, so a leftover location would belong to a new shift or lead."""
-    shift_id = make_shift(hours=1, lead_minutes=[5])
+    shift_id = make_shift(hours=1, lead_minutes=[5])  # With the phone's IDs
     reading = {"latitude": 1, "longitude": 1, "accuracy_m": 5, "captured_at": BASE_TIME}
     with app.app_context():
         lead_id = Lead.query.filter_by(shift_id=shift_id).one().id
         db.session.add(LeadLocation(lead_id=lead_id, **reading))
         db.session.add(ShiftLocation(shift_id=shift_id, kind="start", **reading))
         db.session.add(ShiftMap(shift_id=shift_id, image=b"old", version=1))
-        db.session.add(ShiftClientId(client_id="a" * 32, shift_id=shift_id))
-        db.session.add(LeadClientId(client_id="b" * 32, lead_id=lead_id))
         db.session.commit()
 
     seed_data(app)

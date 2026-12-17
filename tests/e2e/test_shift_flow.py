@@ -261,7 +261,7 @@ def test_daily_progress_keeps_todays_total_across_shifts(page, app_url, dialogs)
     expect(page.locator("#goal-gauge .number")).to_have_text("2")
 
 
-def test_timer_runs_at_normal_speed_after_reload(page, app_url, make_shift, recent_start):
+def test_timer_runs_at_normal_speed_after_reload(page, app_url, own_device, make_shift, recent_start):
     make_shift(start=recent_start, hours=None, lead_minutes=[5])
     page.goto(app_url)
     expect(page.locator("#end-shift-btn")).to_be_visible()

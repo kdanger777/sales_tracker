@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import pytest
 
 from models import Lead, LeadLocation, db
+from tests.conftest import lead_key
 
 # 2026-01-15 09:05:00 UTC, as the phone sends it: milliseconds since 1970
 CAPTURED_MS = 1768467900000
@@ -17,7 +18,7 @@ def lead_id(app, make_shift):
 
 
 def post_location(client, lead_id, body):
-    return client.post(f"/api/lead/{lead_id}/location", json=body)
+    return client.post(f"/api/lead/{lead_key(lead_id)}/location", json=body)
 
 
 def stored(app, lead_id):
@@ -100,7 +101,7 @@ def test_missing_values_are_refused(app, client, lead_id, missing):
 @pytest.mark.parametrize("body", [[1, 2], "text", None])
 def test_body_that_is_not_an_object_is_refused(client, lead_id, body):
     response = client.post(
-        f"/api/lead/{lead_id}/location", data="null" if body is None else str(body),
+        f"/api/lead/{lead_key(lead_id)}/location", data="null" if body is None else str(body),
         content_type="application/json",
     )
 
@@ -116,7 +117,7 @@ def test_edges_of_the_globe_are_accepted(app, client, lead_id):
 def test_requires_sign_in_when_password_is_set(app, lead_id):
     app.config["APP_PASSWORD"] = "a-long-test-password"
 
-    response = app.test_client().post(f"/api/lead/{lead_id}/location", json=VALID)
+    response = app.test_client().post(f"/api/lead/{lead_key(lead_id)}/location", json=VALID)
 
     assert response.status_code == 401
     assert stored(app, lead_id) is None

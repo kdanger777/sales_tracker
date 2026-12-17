@@ -8,7 +8,7 @@ import pytest
 from app import create_app
 from config import TestConfig
 from models import Lead, LeadLocation, Shift, ShiftLocation, ShiftMap, db
-from tests.conftest import BASE_TIME
+from tests.conftest import BASE_TIME, shift_key
 
 SHIFT = "a" * 32
 LEAD = "b" * 32
@@ -82,17 +82,17 @@ def test_start_without_signal_is_kept_beside_a_running_shift(app, client, make_s
 
     assert start(client).status_code == 200
 
-    running = client.get("/api/shift/active").json
-    assert [s["client_id"] for s in running["active_shifts"]] == [SHIFT, None]
-    assert running["active_shifts"][1]["id"] == other
-    assert running["active_shift"]["client_id"] == SHIFT
+    running = client.get("/api/shift/active", headers={"X-Device-Id": SHIFT[:16]}).json["active_shifts"]
+    assert [(s.get("client_id"), s["mine"]) for s in running] == [(SHIFT, True), (None, False)]
+    assert running[1]["id"] == other
 
 
-def test_active_shift_gives_each_leads_id(client):
+def test_active_shift_gives_its_own_device_each_leads_id(client):
     start(client)
     lead(client, 5)
 
-    assert client.get("/api/shift/active").json["active_shift"]["leads"][0]["client_id"] == LEAD
+    active = client.get("/api/shift/active", headers={"X-Device-Id": SHIFT[:16]}).json["active_shift"]
+    assert active["leads"][0]["client_id"] == LEAD
 
 
 def test_lead_tapped_during_the_shift_arrives_after_it_ended(app, client):
@@ -110,13 +110,20 @@ def test_lead_tapped_at_the_moment_of_the_end_counts(client):
     assert lead(client, 60).status_code == 200
 
 
-@pytest.mark.parametrize("minutes", [-2, 60.01])
-def test_lead_tapped_outside_the_shift_is_refused(app, client, minutes):
+def test_lead_from_before_the_shift_is_refused(app, client):
+    start(client)
+
+    assert lead(client, -2).status_code == 400
+    assert saved(app)[1] == []
+
+
+def test_lead_after_the_end_moves_the_end_to_it(app, client):
+    """Only the device that started it can send one, so it was still selling."""
     start(client)
     end(client, 60)
 
-    assert lead(client, minutes).status_code == 400
-    assert saved(app)[1] == []
+    assert lead(client, 75).status_code == 200
+    assert saved(app) == ([(at(0), at(75))], [at(75)])
 
 
 def test_repeated_lead_is_confirmed_even_after_the_end_moved(client):
@@ -134,21 +141,13 @@ def test_slightly_slow_clock_puts_a_lead_at_the_start(app, client):
     assert saved(app)[1] == [at(0)]
 
 
-def test_earlier_tap_replaces_a_later_end(app, client):
-    start(client)
-    end(client, 120)
-
-    end(client, 60)
-
-    assert saved(app)[0] == [(at(0), at(60))]
-
-
-def test_later_tap_does_not_stretch_an_ended_shift(app, client):
+@pytest.mark.parametrize("second", [30, 120])
+def test_the_starting_devices_latest_end_stands(app, client, second):
     start(client)
     end(client, 60)
 
-    assert end(client, 120).status_code == 200
-    assert saved(app)[0] == [(at(0), at(60))]
+    assert end(client, second).status_code == 200
+    assert saved(app)[0] == [(at(0), at(second))]
 
 
 def test_end_is_never_before_a_lead_or_the_start(app, client):
@@ -165,7 +164,7 @@ def test_end_is_never_before_a_lead_or_the_start(app, client):
 def test_impossible_times_are_refused(client, make_shift, url, tapped_at):
     shift_id = make_shift(hours=None)
 
-    response = client.post(url, json={"client_id": LEAD, "shift_id": shift_id, "tapped_at": tapped_at})
+    response = client.post(url, json={"client_id": LEAD, "shift_id": shift_key(shift_id), "tapped_at": tapped_at})
 
     assert response.status_code == 400
     assert response.json["error"] == "Invalid tapped_at"

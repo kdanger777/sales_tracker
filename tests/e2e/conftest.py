@@ -7,6 +7,7 @@ from werkzeug.serving import make_server
 from app import create_app
 from config import TestConfig
 from models import db
+from tests.conftest import DEVICE
 
 # plotly-latest.min.js logs this itself on every load. Remove this allowance once
 # templates/index.html pins an explicit Plotly version.
@@ -59,6 +60,12 @@ def app_url(app):
     yield f"http://127.0.0.1:{server.server_port}"
     server.shutdown()
     thread.join()
+
+
+@pytest.fixture
+def own_device(page):
+    """Makes the browser the device that make_shift's shifts were started on."""
+    page.add_init_script(f"localStorage.setItem('device', '{DEVICE}')")
 
 
 @pytest.fixture

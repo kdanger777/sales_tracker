@@ -84,7 +84,7 @@ def test_denied_location_does_not_stop_the_shift(app, page, app_url, dialogs):
     assert dialogs == []
 
 
-def test_restored_shift_takes_an_end_but_no_new_start(app, faked, app_url, make_shift, recent_start):
+def test_restored_shift_takes_an_end_but_no_new_start(app, faked, app_url, own_device, make_shift, recent_start):
     shift_id = make_shift(start=recent_start, hours=None)
     faked.goto(app_url)
     expect(faked.locator("#end-shift-btn")).to_be_visible()
