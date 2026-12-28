@@ -4,7 +4,7 @@ The goal is to use the app on a real phone while out selling. One person uses it
 
 ## Start here next session
 
-Finish [step 2](#2-put-the-app-online). The app runs on the server and the phone can use it. Start with the first unchecked item there.
+Finish [step 2](#2-put-the-app-online). Only tests 1 to 3 of [opening without signal](#opening-without-signal) are left, and they need the phone. [Step 3](#3-back-up-the-live-database), the backups, can be written meanwhile.
 
 ## Where things are
 
@@ -14,7 +14,7 @@ As of 2026-12-28:
 | --- | --- | --- |
 | The app, including working without signal | Works on an iPhone, including the fixes for the two [display glitches](#1-fix-the-two-display-glitches). Not tried there: a hanging connection | `main`, on GitHub |
 | Docker image | Works on the Mac and the server, tested 2026-12-28 | Built from `main` |
-| Server | Running the app, and the phone can use it. Not checked yet: coming back by itself after a restart | An Acer Aspire E 17 laptop at home, on Linux Mint 21.3 |
+| Server | Running the app. The phone can use it away from home, and it comes back by itself after a restart, without anyone logging in | An Acer Aspire E 17 laptop at home, on Linux Mint 21.3 |
 | Backups | Not set up | |
 
 **Known gap, accepted for now:** force-quitting right after a tap without signal [can lose that tap](#the-force-quit-gap).
@@ -34,9 +34,9 @@ Do these in order.
 - [x] Add `.claude/` to `.dockerignore`, or it's copied into the image.
 - [x] Rebuild the image and try it on the Mac: it refuses to start without a password, the login works, and a shift with a lead survives a restart. Use a throwaway data folder and password: `docker compose` as it stands mounts `data/`, and the Mac's `.env` has no password. Then update [The Docker image](#the-docker-image).
 - [x] At the server, follow [Self-hosting](#self-hosting).
-- [ ] On the phone, **with Wi-Fi off**: the address opens over HTTPS and the password works. Add it to the home screen and delete the old "Sales Test" icon.
+- [x] On the phone, **with Wi-Fi off**: the address opens over HTTPS and the password works. Add it to the home screen and delete the old "Sales Test" icon.
 - [x] Check the two fixes from [step 1](#1-fix-the-two-display-glitches) during the test shift below, and tick them there.
-- [ ] A short test shift with two leads saves, its card shows the right map, and it's still there after the server restarts.
+- [x] A short test shift with two leads saves, its card shows the right map, and it's still there after the server restarts.
 - [ ] Run tests 1 to 3 of [opening without signal](#opening-without-signal).
 
 ### 3. Back up the live database
