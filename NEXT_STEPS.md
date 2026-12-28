@@ -103,7 +103,7 @@ cd sales_tracker
 
 # The password and key live in .env, which git ignores. Never put LOCAL_DEV=1 here.
 # Use only letters, numbers and hyphens: Docker reads some symbols, such as $ and #, as instructions.
-read -rsp "Password (12+ characters): " pw; echo
+printf "Password (12+ characters): "; read -rs pw; echo   # Works in bash and zsh
 printf 'APP_PASSWORD=%s\nSECRET_KEY=%s\n' "$pw" "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" > .env
 chmod 600 .env
 
