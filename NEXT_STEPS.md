@@ -4,7 +4,7 @@ The goal is to use the app on a real phone while out selling. One person uses it
 
 ## Start here next session
 
-Go on with [step 2](#2-put-the-app-online) by setting up the server: follow [Self-hosting](#self-hosting). The Docker image already works on the Mac. The two display fixes still need checking on the iPhone, which can happen during step 2.
+Go on with [step 2](#2-put-the-app-online) by putting the app on the server: follow [Put it online](#put-it-online). The laptop itself is ready. The Docker image already works on the Mac. The two display fixes still need checking on the iPhone, which can happen during step 2.
 
 ## Where things are
 
@@ -15,7 +15,7 @@ As of 2026-12-28:
 | The app, including working without signal | Works on an iPhone. Not tried there: the fixes for two [display glitches](#1-fix-the-two-display-glitches), and a hanging connection | `main`, on GitHub |
 | Fixes for the two glitches | Pass in desktop browsers, not checked on the iPhone | `main`, on GitHub |
 | Docker image | Rebuilt and works on the Mac, tested 2026-12-28 | Built from `main` |
-| Server | Not set up | |
+| Server | Ready for the app, which isn't on it yet: Docker, Tailscale and SSH work, and it stays awake with the lid closed | An Acer Aspire E 17 laptop at home, on Linux Mint 21.3 |
 | Backups | Not set up | |
 
 **Known gap, accepted for now:** force-quitting right after a tap without signal [can lose that tap](#the-force-quit-gap).
@@ -89,6 +89,11 @@ Run exactly one copy of the app. The database is a single SQLite file, and wrong
 1. On the server, install Docker with the compose plugin, and Tailscale. Run `sudo tailscale up` and sign in.
 2. In the Tailscale admin console, under DNS, turn on MagicDNS and HTTPS Certificates.
 3. Install the Tailscale app on the phone and sign in to the same account.
+4. In the console, under Machines, turn off key expiry for the server, or it eventually drops off Tailscale until someone signs in again.
+5. Stop the laptop sleeping, including with the lid closed: `sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target`. Keep it plugged in.
+6. For SSH from the Mac, run `sudo apt install openssh-server`.
+
+Linux Mint 21.3 gets updates until April 2027, so upgrade it before then.
 
 ### Put it online
 
@@ -97,11 +102,12 @@ git clone https://github.com/kdanger777/sales_tracker.git
 cd sales_tracker
 
 # The password and key live in .env, which git ignores. Never put LOCAL_DEV=1 here.
+# Use only letters, numbers and hyphens: Docker reads some symbols, such as $ and #, as instructions.
 read -rsp "Password (12+ characters): " pw; echo
 printf 'APP_PASSWORD=%s\nSECRET_KEY=%s\n' "$pw" "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" > .env
 chmod 600 .env
 
-docker compose up -d --build
+sudo docker compose up -d --build
 sudo tailscale serve --bg 8000
 ```
 
@@ -112,7 +118,7 @@ The app restarts by itself after a crash or a reboot, as long as Docker starts a
 ### Update
 
 ```bash
-git pull && docker compose up -d --build
+git pull && sudo docker compose up -d --build
 ```
 
 Changing `APP_PASSWORD` signs every device out.
