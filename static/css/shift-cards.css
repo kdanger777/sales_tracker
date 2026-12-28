@@ -21,7 +21,7 @@
 .shift-card-turner {
     height: 100%;
     transform-style: preserve-3d;
-    transition: transform 0.4s;
+    transition: transform 0.4s ease-in-out; /* Edge-on at half the time, when the sides swap */
 }
 .shift-card.flipped .shift-card-turner {
     transform: rotateY(180deg);
@@ -35,7 +35,7 @@
     border: 2px solid #0d6efd;
     border-radius: 16px;
     background: #fff;
-    /* Each side is hidden halfway through the turn. backface-visibility alone isn't enough:
+    /* Each side is hidden halfway through the turn, at half its time. backface-visibility alone isn't enough:
        Safari's engine showed the back, mirrored, on the front. */
     transition: visibility 0s 0.2s;
 }

@@ -4,15 +4,16 @@ The goal is to use the app on a real phone while out selling. One person uses it
 
 ## Start here next session
 
-Begin [step 1](#1-fix-the-two-display-glitches), the two display glitches, on a new branch from `main`. Both can be fixed on the Mac. To check them, [try the change on the iPhone](#trying-a-change-on-the-iphone) with the existing "Sales Test" icon. No server or Docker is needed until step 2.
+If `display-glitches` isn't merged into `main` and pushed yet, do that first, because the server installs from there. Then go on with [step 2](#2-put-the-app-online) by rebuilding the Docker image on the Mac. The two display fixes still need checking on the iPhone, which can happen during step 2.
 
 ## Where things are
 
-As of 2026-12-17:
+As of 2026-12-28:
 
 | Part | State | Where |
 | --- | --- | --- |
-| The app, including working without signal | Works on an iPhone, with two [display glitches](#1-fix-the-two-display-glitches) to fix. Not tried there: a hanging connection | `main`, on GitHub |
+| The app, including working without signal | Works on an iPhone. Not tried there: the fixes for two [display glitches](#1-fix-the-two-display-glitches), and a hanging connection | `main`, on GitHub |
+| Fixes for the two glitches | Pass in desktop browsers, not checked on the iPhone | `display-glitches`, until it's merged into `main` |
 | Docker image | Out of date, last tested 2026-12-11 | |
 | Server | Not set up | |
 | Backups | Not set up | |
@@ -25,16 +26,17 @@ Do these in order.
 
 ### 1. Fix the two display glitches
 
-- [ ] **The timer can skip a second when a lead is logged.** Only the display: saved times are right. Redrawing the charts holds up a tick that was due late in the second, reproduced in Chromium at a quarter of the CPU speed with ticks due 0.9 seconds or later into the second. Likely fix, untested: tick just after each second changes. Check it on the iPhone.
-- [ ] **A card's text reverses for a moment as it flips.** The sides swap at 0.2 seconds, but with the default `ease` the card is edge-on at 0.12. Likely fix: `ease-in-out`, which is edge-on at 0.2 in Chromium. Check both directions on the iPhone.
-- [ ] Once both pass on the iPhone, run all the tests, then ask before merging to `main` and pushing. The server installs from there.
+- [ ] **The timer can skip a second when a lead is logged.** Only the display: saved times are right. Redrawing the charts held up a tick that was due late in the second. Fixed by ticking just as each second changes: in Chromium at a quarter of the CPU speed, six leads skipped up to six seconds before and none after. Still to do: check it on the iPhone.
+- [ ] **A card's text reverses for a moment as it flips.** The sides swap at 0.2 seconds, but with the default `ease` the card was edge-on at 0.12. Fixed with `ease-in-out`, which is edge-on at 0.2 in Chromium and in Playwright's WebKit. Still to do: check both directions on the iPhone.
+- [ ] Merge `display-glitches` into `main` and push, from the Mac. The server installs from there. This [doesn't wait for the iPhone check](#decided).
 
 ### 2. Put the app online
 
-- [ ] Add `.claude/` to `.dockerignore`, or it's copied into the image.
+- [x] Add `.claude/` to `.dockerignore`, or it's copied into the image.
 - [ ] Rebuild the image and try it on the Mac: it refuses to start without a password, the login works, and a shift with a lead survives a restart. Use a throwaway data folder and password: `docker compose` as it stands mounts `data/`, and the Mac's `.env` has no password. Then update [The Docker image](#the-docker-image).
 - [ ] At the server, follow [Self-hosting](#self-hosting).
 - [ ] On the phone, **with Wi-Fi off**: the address opens over HTTPS and the password works. Add it to the home screen and delete the old "Sales Test" icon.
+- [ ] Check the two fixes from [step 1](#1-fix-the-two-display-glitches) during the test shift below, and tick them there.
 - [ ] A short test shift with two leads saves, its card shows the right map, and it's still there after the server restarts.
 - [ ] Run tests 1 to 3 of [opening without signal](#opening-without-signal).
 
@@ -74,6 +76,7 @@ Nothing until there are results from real use.
 | 2026-12-17 | While the yellow box shows, Start [waits to ask for location](#locations) |
 | 2026-12-17 | The force-quit gap is accepted for now, without more testing |
 | 2026-12-17 | Start and End keep their wait of up to 10 seconds, until real shifts show it's a problem |
+| 2026-12-28 | The display fixes are merged before the iPhone check, which moves to step 2 |
 
 ## Self-hosting
 
@@ -194,7 +197,7 @@ Each finished shift is a card in "Past Shifts", newest first.
 **Cards**
 - Stats come from `/api/stats`. One that a shift can't support, such as the max gap with a single lead, is left out.
 - The shift with the most leads is gold, and ties are all gold. It needs at least two shifts. Reaching `dailyGoal` (15, in `index.html`) earns a "Goal reached" badge.
-- Each side is hidden with `visibility` at half the flip's time, which isn't yet half the turn ([to fix](#1-fix-the-two-display-glitches)). `backface-visibility` alone showed the back mirrored on the front in Safari's engine.
+- Each side is hidden with `visibility` at half the flip's time. The flip must stay `ease-in-out`, so that's also half the turn. `backface-visibility` alone showed the back mirrored on the front in Safari's engine.
 
 **Maps**
 - The path comes from `GET /api/shift/<id>/path`. Points worse than 100 m are vague: they're faded, and the line and zoom ignore them.

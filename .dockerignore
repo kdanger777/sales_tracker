@@ -43,3 +43,4 @@ tests/
 .DS_Store
 .pytest_cache/
 *:launch.json
+.claude/

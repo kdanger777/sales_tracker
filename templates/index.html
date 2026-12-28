@@ -397,9 +397,14 @@
         // Timer functions
         let timedFrom = null;
 
-        // Counted from the start time, because a locked phone pauses the interval
+        // Counted from the start time, because a locked phone pauses the ticking.
+        // Each tick is due just as the second changes. Later in it, redrawing the charts
+        // could hold the tick up into the next second, and the clock would skip one.
         function tick() {
-            seconds = Math.max(0, (Date.now() - timedFrom) / 1000);
+            const elapsed = Date.now() - timedFrom;
+            clearTimeout(timer); // Returning to the app ticks early
+            timer = setTimeout(tick, 1000 - elapsed % 1000);
+            seconds = Math.max(0, elapsed / 1000);
             updateTimerDisplay();
             updateCurrentPace();
         }
@@ -408,11 +413,10 @@
             stopTimer(); // Two timers at once would make the clock run fast
             timedFrom = startedAt;
             tick();
-            timer = setInterval(tick, 1000);
         }
         
         function stopTimer() {
-            clearInterval(timer);
+            clearTimeout(timer);
             timedFrom = null;
         }
         

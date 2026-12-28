@@ -151,6 +151,35 @@ def test_tapping_flips_the_card_and_back(open_cards, make_shift):
     expect(back).to_be_hidden()
 
 
+def test_text_is_never_reversed_during_a_flip(page, open_cards, make_shift):
+    make_shift(hours=1, lead_minutes=[5])
+    open_cards()
+
+    for _ in ("to the back", "to the front"):
+        reversed_at = page.evaluate(
+            """() => {
+                const card = document.querySelector('.shift-card');
+                const turner = card.querySelector('.shift-card-turner');
+                const shows = side => getComputedStyle(card.querySelector(side)).visibility === 'visible';
+                card.click();
+                const turns = card.getAnimations({ subtree: true });
+                if (!turns.some(turn => turn.transitionProperty === 'transform')) throw new Error('No flip');
+                turns.forEach(turn => turn.pause());
+                const reversed = [];
+                for (let ms = 0; ms < 400; ms += 10) {
+                    turns.forEach(turn => { turn.currentTime = ms; });
+                    const facing = new DOMMatrix(getComputedStyle(turner).transform).m11; // 0 is edge-on
+                    if ((shows('.shift-card-front') && facing < -0.01) || (shows('.shift-card-back') && facing > 0.01)) {
+                        reversed.push(ms);
+                    }
+                }
+                turns.forEach(turn => turn.finish());
+                return reversed;
+            }"""
+        )
+        assert reversed_at == []
+
+
 def test_keyboard_flips_and_moves(page, open_cards, make_shift):
     for days in range(8):
         make_shift(start=BASE_TIME - timedelta(days=days), hours=1)

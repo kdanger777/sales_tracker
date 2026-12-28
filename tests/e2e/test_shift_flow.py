@@ -273,3 +273,39 @@ def test_timer_runs_at_normal_speed_after_reload(page, app_url, own_device, make
 
     real_seconds = (after[1] - before[1]) / 1000
     assert abs((after[0] - before[0]) - real_seconds) <= 1.5
+
+
+def test_timer_shows_every_second_when_a_redraw_holds_it_up(page, app_url):
+    page.goto(app_url)
+    page.wait_for_load_state("networkidle")
+
+    shown = page.evaluate(
+        """async () => {
+            const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+            const shown = [];
+            new MutationObserver(() => {
+                if (shown.at(-1) !== timerDisplay.textContent) shown.push(timerDisplay.textContent);
+            }).observe(timerDisplay, { childList: true });
+
+            const from = Date.now() - 10950; // Opened late in a second, as after a reload
+            startTimer(from);
+            await wait(from + 12900 - Date.now());
+            while (Date.now() < from + 13300); // Busy, like redrawing the charts on a slow phone
+            await wait(from + 14500 - Date.now());
+            stopTimer();
+            return shown;
+        }"""
+    )
+
+    assert shown == ["00:00:10", "00:00:11", "00:00:12", "00:00:13", "00:00:14"]
+
+
+def test_timer_stops_after_returning_to_the_app(page, app_url):
+    start_shift(page, app_url)
+    page.evaluate("() => { onReturn(); onReturn(); }")  # Each one ticks straight away
+
+    page.locator("#end-shift-btn").click()
+
+    expect(page.locator("#start-shift-btn")).to_be_visible()
+    page.wait_for_timeout(1500)
+    expect(page.locator("#timer")).to_have_text("00:00:00")
