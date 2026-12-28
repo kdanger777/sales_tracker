@@ -4,7 +4,11 @@ The goal is to use the app on a real phone while out selling. One person uses it
 
 ## Start here next session
 
-Finish [step 2](#2-put-the-app-online). Only tests 1 to 3 of [opening without signal](#opening-without-signal) are left, and they need the phone. [Step 3](#3-back-up-the-live-database), the backups, can be written meanwhile.
+1. If `put-online` isn't merged into `main` and pushed yet, do that first. It only changes this file, so the server doesn't need updating.
+2. Write the [backups](#3-back-up-the-live-database), on a new branch from `main`. They can be written and tested with made-up data, then installed on the server and the Mac.
+3. Ask for the results of tests 1 to 3 of [opening without signal](#opening-without-signal), the last part of step 2. They need the phone and about 45 minutes, mostly waiting.
+
+**No real shifts yet:** there are no backups, and [step 4](#4-start-real-use) deletes the server's database to clear the test shifts.
 
 ## Where things are
 
@@ -14,7 +18,7 @@ As of 2026-12-28:
 | --- | --- | --- |
 | The app, including working without signal | Works on an iPhone, including the fixes for the two [display glitches](#1-fix-the-two-display-glitches). Not tried there: a hanging connection | `main`, on GitHub |
 | Docker image | Works on the Mac and the server, tested 2026-12-28 | Built from `main` |
-| Server | Running the app. The phone can use it away from home, and it comes back by itself after a restart, without anyone logging in | An Acer Aspire E 17 laptop at home, on Linux Mint 21.3 |
+| Server | Running the app. The phone can use it away from home, and it comes back by itself after a restart, without anyone logging in | An Acer Aspire E 17 laptop at home, on Linux Mint 21.3, in `~/sales_tracker`. Its shell is zsh, and the Mac reaches it by SSH |
 | Backups | Not set up | |
 
 **Known gap, accepted for now:** force-quitting right after a tap without signal [can lose that tap](#the-force-quit-gap).
