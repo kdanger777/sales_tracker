@@ -4,7 +4,7 @@ The goal is to use the app on a real phone while out selling. One person uses it
 
 ## Start here next session
 
-Go on with [step 2](#2-put-the-app-online) by putting the app on the server: follow [Put it online](#put-it-online). The laptop itself is ready. The Docker image already works on the Mac. The two display fixes still need checking on the iPhone, which can happen during step 2.
+Finish [step 2](#2-put-the-app-online). The app runs on the server and the phone can use it. Start with the first unchecked item there.
 
 ## Where things are
 
@@ -12,10 +12,9 @@ As of 2026-12-28:
 
 | Part | State | Where |
 | --- | --- | --- |
-| The app, including working without signal | Works on an iPhone. Not tried there: the fixes for two [display glitches](#1-fix-the-two-display-glitches), and a hanging connection | `main`, on GitHub |
-| Fixes for the two glitches | Pass in desktop browsers, not checked on the iPhone | `main`, on GitHub |
-| Docker image | Rebuilt and works on the Mac, tested 2026-12-28 | Built from `main` |
-| Server | Ready for the app, which isn't on it yet: Docker, Tailscale and SSH work, and it stays awake with the lid closed | An Acer Aspire E 17 laptop at home, on Linux Mint 21.3 |
+| The app, including working without signal | Works on an iPhone, including the fixes for the two [display glitches](#1-fix-the-two-display-glitches). Not tried there: a hanging connection | `main`, on GitHub |
+| Docker image | Works on the Mac and the server, tested 2026-12-28 | Built from `main` |
+| Server | Running the app, and the phone can use it. Not checked yet: coming back by itself after a restart | An Acer Aspire E 17 laptop at home, on Linux Mint 21.3 |
 | Backups | Not set up | |
 
 **Known gap, accepted for now:** force-quitting right after a tap without signal [can lose that tap](#the-force-quit-gap).
@@ -26,17 +25,17 @@ Do these in order.
 
 ### 1. Fix the two display glitches
 
-- [ ] **The timer can skip a second when a lead is logged.** Only the display: saved times are right. Redrawing the charts held up a tick that was due late in the second. Fixed by ticking just as each second changes: in Chromium at a quarter of the CPU speed, six leads skipped up to six seconds before and none after. Still to do: check it on the iPhone.
-- [ ] **A card's text reverses for a moment as it flips.** The sides swap at 0.2 seconds, but with the default `ease` the card was edge-on at 0.12. Fixed with `ease-in-out`, which is edge-on at 0.2 in Chromium and in Playwright's WebKit. Still to do: check both directions on the iPhone.
+- [x] **The timer can skip a second when a lead is logged.** Only the display: saved times are right. Redrawing the charts held up a tick that was due late in the second. Fixed by ticking just as each second changes: in Chromium at a quarter of the CPU speed, six leads skipped up to six seconds before and none after. Checked on the iPhone on 2026-12-28.
+- [x] **A card's text reverses for a moment as it flips.** The sides swap at 0.2 seconds, but with the default `ease` the card was edge-on at 0.12. Fixed with `ease-in-out`, which is edge-on at 0.2 in Chromium and in Playwright's WebKit. Checked on the iPhone on 2026-12-28.
 - [x] Merge `display-glitches` into `main` and push, from the Mac. The server installs from there. This [doesn't wait for the iPhone check](#decided).
 
 ### 2. Put the app online
 
 - [x] Add `.claude/` to `.dockerignore`, or it's copied into the image.
 - [x] Rebuild the image and try it on the Mac: it refuses to start without a password, the login works, and a shift with a lead survives a restart. Use a throwaway data folder and password: `docker compose` as it stands mounts `data/`, and the Mac's `.env` has no password. Then update [The Docker image](#the-docker-image).
-- [ ] At the server, follow [Self-hosting](#self-hosting).
+- [x] At the server, follow [Self-hosting](#self-hosting).
 - [ ] On the phone, **with Wi-Fi off**: the address opens over HTTPS and the password works. Add it to the home screen and delete the old "Sales Test" icon.
-- [ ] Check the two fixes from [step 1](#1-fix-the-two-display-glitches) during the test shift below, and tick them there.
+- [x] Check the two fixes from [step 1](#1-fix-the-two-display-glitches) during the test shift below, and tick them there.
 - [ ] A short test shift with two leads saves, its card shows the right map, and it's still there after the server restarts.
 - [ ] Run tests 1 to 3 of [opening without signal](#opening-without-signal).
 
