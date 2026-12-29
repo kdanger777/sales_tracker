@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the Sales Tracker database
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 -I %h/sales_tracker/backup/backup.py backup %h/sales_tracker/data/sales_tracker.db %h/sales_tracker_backups
+Restart=on-failure
+RestartSec=10min

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- install-mac.sh fills in SERVER. launchd doesn't expand $HOME itself, so sh does. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.sales-tracker.backup</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-c</string>
+        <string>exec /usr/bin/python3 -I "$HOME/Library/Application Support/SalesTracker/backup.py" pull "SERVER" "$HOME/SalesTrackerBackups" &gt;&gt; "$HOME/Library/Logs/sales-backup.log" 2&gt;&amp;1</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <!-- A time missed in sleep runs on waking. StartInterval would skip it. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Minute</key>
+        <integer>15</integer>
+    </dict>
+</dict>
+</plist>

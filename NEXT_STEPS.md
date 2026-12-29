@@ -4,9 +4,11 @@ The goal is to use the app on a real phone while out selling. One person uses it
 
 ## Start here next session
 
-1. Write the [backups](#3-back-up-the-live-database), on a new branch from `main`. They can be written and tested with made-up data, then installed on the server and the Mac.
+1. If `backups` isn't merged into `main` and pushed yet, do that first, from the Mac. It doesn't change the app, so the server needs a `git pull` but no rebuild.
+2. [Install the backups](#backups) on the server, then the Mac, and check a restore. This needs both computers. Without them, the next one that doesn't is in [step 5](#5-smaller-fixes).
+3. Ask what `git -C ~/sales_tracker --no-pager log --oneline -1` showed on the server, if it wasn't checked. It needs `d49b326` or later for the display fixes.
 
-**No real shifts yet:** there are no backups, and [step 4](#4-start-real-use) deletes the server's database to clear the test shifts.
+**No real shifts yet:** the backups aren't installed, and [step 4](#4-start-real-use) deletes the server's database to clear the test shifts.
 
 ## Where things are
 
@@ -17,12 +19,13 @@ As of 2026-12-29:
 | The app, including working without signal | Works on an iPhone, including the fixes for the two [display glitches](#1-fix-the-two-display-glitches). Not tried there: a hanging connection | `main`, on GitHub |
 | Docker image | Works on the Mac and the server, tested 2026-12-28 | Built from `main` |
 | Server | Running the app. The phone can use it away from home, and it comes back by itself after a restart, without anyone logging in | An Acer Aspire E 17 laptop at home, on Linux Mint 21.3, in `~/sales_tracker`. Its shell is zsh, and the Mac reaches it by SSH |
-| Backups | Not set up | |
+| Backups | Written and tested with made-up data on Linux. Not installed, and never run on the Mac or the server | `backup/`, on `backups` until it's merged into `main` |
 
 **Known gaps:**
 
 - Force-quitting right after a tap without signal [can lose that tap](#the-force-quit-gap). Accepted for now.
 - The app [can't be opened or reloaded without signal](#working-without-signal). It isn't being tested, and no fix is planned.
+- A failed backup [only shows in a log](#if-backups-stop).
 
 ## Plan
 
@@ -47,6 +50,7 @@ Do these in order.
 
 Everything is in one file, `data/sales_tracker.db`, including the saved maps.
 
+- [x] Write the [backups](#backups) and test them with made-up data, 2026-12-29. The items below need the real server and Mac.
 - [ ] Make a copy every night with SQLite's own backup feature. Copying the file directly while the app is writing can give a broken copy.
 - [ ] Keep the last 14 copies on the server, and a second copy on the Mac, sent over Tailscale. The Mac sleeps when idle, so it should catch up when it wakes.
 - [ ] Restore one into a separate folder, start the app on it, and check the test shifts and maps are there. It isn't done until this works.
@@ -134,6 +138,64 @@ Changing `APP_PASSWORD` signs every device out.
 Tested on the Mac on 2026-12-28, with throwaway storage: it refuses to start without the password and key, the login works, and a shift with a lead survives a restart.
 
 Tested on 2026-12-11, and not repeated since: it refuses to start without the password and key, the login works, leads save, and they survive restarts and a fresh container on the same storage, including root-owned storage.
+
+## Backups
+
+Everything is in `backup/`, and runs outside Docker with each computer's own Python: 3.10 on the server, 3.9 on the Mac. So `backup.py` can't use anything newer than 3.9 or outside the standard library.
+
+- **Server:** at 3:00, or at the next start if it was off, a systemd user timer copies the database with SQLite's backup feature into `~/sales_tracker_backups`. It retries every 10 minutes if that fails.
+- **Mac:** at a quarter past each hour, on waking and at login, launchd fetches what's missing into `~/SalesTrackerBackups`.
+- A copy is checked before it counts. Each side keeps the newest 14, and the Mac never deletes one just because the server lost it.
+- The Mac's `~/.ssh/sales_backup` key has no passphrase, so it can run unattended. All it can do on the server is list and fetch backups.
+- The names are in UTC.
+
+### Install
+
+On the server:
+
+```bash
+cd ~/sales_tracker
+git pull
+sh backup/install-server.sh
+```
+
+It prints the login and server names that the Mac's installer asks for. Then on the Mac, in the repo, on `main`:
+
+```bash
+sh backup/install-mac.sh
+sh backup/check-restore.sh
+```
+
+The last one opens the app on a throwaway copy of the newest backup. Both installers are safe to run again, and need it after a change in `backup/`.
+
+### Restore for real
+
+This replaces the live database. Check the phone has nothing waiting to send, then on the server, one line at a time, with a name from the list in place of `NAME`:
+
+```bash
+cd ~/sales_tracker
+ls ~/sales_tracker_backups
+sudo docker compose stop
+sudo mv data ../data-before-restore-$(date +%s)
+mkdir data
+cp ~/sales_tracker_backups/NAME data/sales_tracker.db
+chmod 644 data/sales_tracker.db
+sudo docker compose up -d --force-recreate
+```
+
+The `chmod` matters: backups are private, and without it the next nightly backup can't read the database.
+
+### If backups stop
+
+Nothing sends an alert. On the server, run `systemctl --user --no-pager status sales-backup`. On the Mac, run `tail ~/Library/Logs/sales-backup.log`, which also says when the server's newest copy is over two days old.
+
+A database that was emptied still backs up without error, and would replace all 14 good copies in two weeks.
+
+### What was tested
+
+On 2026-12-29, on Linux with made-up data: the backup tests, both installers over real SSH with zsh and Python 3.10 and 3.9, backups while the app was saving, and both kinds of restore without Docker.
+
+Not tested: systemd running the timer, launchd, macOS's own tools, Tailscale, and catching up after sleep. The rest of the test suite wasn't run for this change, which doesn't touch the app.
 
 ## Working without signal
 
