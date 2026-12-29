@@ -4,15 +4,13 @@ The goal is to use the app on a real phone while out selling. One person uses it
 
 ## Start here next session
 
-1. If `put-online` isn't merged into `main` and pushed yet, do that first. It only changes this file, so the server doesn't need updating.
-2. Write the [backups](#3-back-up-the-live-database), on a new branch from `main`. They can be written and tested with made-up data, then installed on the server and the Mac.
-3. Ask for the results of tests 1 to 3 of [opening without signal](#opening-without-signal), the last part of step 2. They need the phone and about 45 minutes, mostly waiting.
+1. Write the [backups](#3-back-up-the-live-database), on a new branch from `main`. They can be written and tested with made-up data, then installed on the server and the Mac.
 
 **No real shifts yet:** there are no backups, and [step 4](#4-start-real-use) deletes the server's database to clear the test shifts.
 
 ## Where things are
 
-As of 2026-12-28:
+As of 2026-12-29:
 
 | Part | State | Where |
 | --- | --- | --- |
@@ -21,7 +19,10 @@ As of 2026-12-28:
 | Server | Running the app. The phone can use it away from home, and it comes back by itself after a restart, without anyone logging in | An Acer Aspire E 17 laptop at home, on Linux Mint 21.3, in `~/sales_tracker`. Its shell is zsh, and the Mac reaches it by SSH |
 | Backups | Not set up | |
 
-**Known gap, accepted for now:** force-quitting right after a tap without signal [can lose that tap](#the-force-quit-gap).
+**Known gaps:**
+
+- Force-quitting right after a tap without signal [can lose that tap](#the-force-quit-gap). Accepted for now.
+- The app [can't be opened or reloaded without signal](#working-without-signal). It isn't being tested, and no fix is planned.
 
 ## Plan
 
@@ -41,7 +42,6 @@ Do these in order.
 - [x] On the phone, **with Wi-Fi off**: the address opens over HTTPS and the password works. Add it to the home screen and delete the old "Sales Test" icon.
 - [x] Check the two fixes from [step 1](#1-fix-the-two-display-glitches) during the test shift below, and tick them there.
 - [x] A short test shift with two leads saves, its card shows the right map, and it's still there after the server restarts.
-- [ ] Run tests 1 to 3 of [opening without signal](#opening-without-signal).
 
 ### 3. Back up the live database
 
@@ -54,7 +54,7 @@ Everything is in one file, `data/sales_tracker.db`, including the saved maps.
 ### 4. Start real use
 
 - [ ] Remove the test shifts, because the app can't delete them: check the phone has nothing waiting to send, stop the app, delete the server's `data/sales_tracker.db` and start it again.
-- [ ] Over three real shifts, run test 4 of [opening without signal](#opening-without-signal), and ask whether the 10-second wait on Start and End was a problem.
+- [ ] Over three real shifts, ask whether the 10-second wait on Start and End was a problem.
 
 ### 5. Smaller fixes
 
@@ -80,6 +80,7 @@ Nothing until there are results from real use.
 | 2026-12-17 | The force-quit gap is accepted for now, without more testing |
 | 2026-12-17 | Start and End keep their wait of up to 10 seconds, until real shifts show it's a problem |
 | 2026-12-28 | The display fixes are merged before the iPhone check, which moves to step 2 |
+| 2026-12-29 | The tests for opening without signal are dropped, and it stays a known gap |
 
 ## Self-hosting
 
@@ -146,6 +147,7 @@ Tested on 2026-12-11, and not repeated since: it refuses to start without the pa
 - Anything that changes a finished shift's path deletes its map. A map drawn from an older path is refused, using the path's `revision`.
 - Times come from the phone's clock.
 - Safari and the home-screen app each have their own queue, so always use the home-screen app.
+- The app stays open when the signal drops, but can't be opened or reloaded without it, and an iPhone may reload it after a while in the background. Fixing that would mean storing the whole page on the phone.
 
 ### The force-quit gap
 
@@ -154,21 +156,6 @@ The browser writes `localStorage` to disk a moment after the tap. Killing it at 
 In Chromium, force-quitting right after the first Start on a new install also lost the device ID, so the phone saw its shift as another device's. "End it from here" is the way out.
 
 If leads go missing in real use, IndexedDB with strict durability is the likely fix, untested.
-
-## Opening without signal
-
-The app stays open when the signal drops, but can't be opened or reloaded without it, and an iPhone may reload it after a while in the background. Fixing that means storing the whole page on the phone. These tests decide whether to.
-
-Use the home-screen app on the real server. For tests 1 to 3, start a test shift, then turn on airplane mode, with Wi-Fi off too, before coming back to the app. It passes if the shift is still on screen.
-
-| Test | What to do | Result |
-| --- | --- | --- |
-| 1. Short lock | Lock the phone for 5 minutes | |
-| 2. Long lock | Lock the phone for 30 minutes | |
-| 3. Other apps | Use the camera, maps and messages for 10 minutes | |
-| 4. Real shifts | Over three shifts, count the times the app wouldn't open when it was needed | |
-
-**Build it if** test 1, 2 or 3 fails, or test 4 counts even one. **Otherwise drop it.**
 
 ## One device per shift
 
